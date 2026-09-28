@@ -1,14 +1,16 @@
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from .settings import get_settings
 from .supabase import SupabaseError, SupabaseGateway
 
 app = FastAPI(title="Cycling Assistant API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET"], allow_headers=["Authorization"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
 
 def authenticated_user(authorization: Annotated[str | None, Header()] = None) -> tuple[str, str]:
@@ -32,6 +34,32 @@ def health() -> dict[str, str]:
 @app.get("/api/me")
 def me(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict[str, str]:
     return {"user_id": auth[1]}
+
+
+class FtpRecordInput(BaseModel):
+    effective_date: date
+    ftp_watts: int = Field(ge=1, le=2000)
+
+
+@app.get("/api/ftp")
+def ftp_records(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        records = SupabaseGateway(get_settings()).list_ftp_records(token, user_id)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"items": records}
+
+
+@app.post("/api/ftp")
+def save_ftp_record(record: FtpRecordInput, auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        return SupabaseGateway(get_settings()).upsert_ftp_record(
+            token, user_id, record.effective_date, record.ftp_watts
+        )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/workouts")

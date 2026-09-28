@@ -14,7 +14,7 @@ Garmin device → Garmin Connect → GarminDB (local scheduled pull)
 React + Vite → Supabase Auth → FastAPI (validates token) ─┘
 ```
 
-The worker is assigned to one Supabase Auth user ID through `GARMIN_OWNER_USER_ID`. It reads the Garmin login from GarminDB's local config after GarminDB signs in. Only the server-side worker can write account bindings and workouts. Browser and API reads use the user's Supabase token and Postgres row-level security. Garmin credentials stay on the machine running GarminDB.
+The worker is assigned to one Supabase Auth user ID through `GARMIN_OWNER_USER_ID`. It reads the Garmin login from GarminDB's local config after GarminDB signs in. Only the server-side worker can write Garmin account bindings and workouts. Authenticated users can add or update their own FTP records through the API; Postgres row-level security keeps those records private. Browser and API reads use the user's Supabase token and row-level security. Garmin credentials stay on the machine running GarminDB.
 
 GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. The official Garmin Activity API has push support, but its developer program currently requires approval and is aimed at business use. Strava is an optional later adapter if a Strava subscription and API app are available.
 
@@ -49,7 +49,13 @@ Open http://localhost:5173. The frontend's Vite proxy forwards `/api` to FastAPI
 5. From `backend`, run `.venv/bin/python -m app.sync` once. This downloads recent Garmin activities and copies their summaries and recorded metric samples to Supabase. For a full history, first run GarminDB's documented `garmindb_cli.py --all --download --import --analyze`, then `.venv/bin/python -m app.sync --skip-download`. Set `GARMIN_FIT_DIR` if GarminDB stores the original FIT files outside the default archive path.
 6. After a successful manual sync, set `GARMIN_SYNC_INTERVAL_HOURS` in `backend/.env` (12 by default), then run `.venv/bin/python -m app.install_schedule` to install or update a macOS LaunchAgent. It checks at that interval while you are logged in. See `backend/logs/` for output.
 
-The worker upserts on the Garmin activity ID, so rerunning it does not create duplicate workouts. It reads timestamped heart rate, power, speed, cadence, elevation, distance, and temperature from GarminDB's local FIT archive, falling back to SQLite records where needed. When Garmin does not record grade, the worker estimates it from altitude over a centered 100 m distance window. Workout summaries and available samples are stored in Supabase under the linked user account. The detail page overlays selected metrics on one timeline and shows only metrics recorded on that workout; power and cadence will appear automatically when a future ride includes them. FIT files remain in GarminDB's local archive.
+The worker upserts on the Garmin activity ID, so rerunning it does not create duplicate workouts. It reads timestamped heart rate, power, speed, cadence, elevation, distance, and temperature from GarminDB's local FIT archive, falling back to SQLite records where needed. When Garmin does not record grade, the worker estimates it from altitude over a centered 100 m distance window. Workout summaries and available samples are stored in Supabase under the linked user account. The detail page overlays selected metrics on one timeline, including an explicitly labeled estimated-power option when available; measured power and cadence will appear automatically when a future ride includes them. FIT files remain in GarminDB's local archive.
+
+## FTP history and estimated power
+
+Use the **FTP** button on the workout list to save an FTP value with its effective date. Saving a new date preserves earlier values; saving an existing date corrects that record. A workout uses the latest FTP record whose effective date is on or before the workout's date in `GARMIN_TIMEZONE`.
+
+For rides without recorded power, the detail page offers an **Estimated power** chart option when that ride has both heart-rate samples and an effective FTP record. This is an approximate heart-rate proxy, not a measured power output. It maps a 60 bpm baseline to 0 W and the higher of 160 bpm or the ride's 90th-percentile heart rate to FTP, with a cap at 150% FTP. Short efforts, heat, fatigue, and heart-rate lag can make this estimate diverge from actual watts. Estimated samples are calculated for display and are not written to the workout's recorded power stream. A ride with any recorded power uses only its measured power samples.
 
 ## Verify
 

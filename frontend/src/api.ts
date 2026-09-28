@@ -1,6 +1,15 @@
-export async function api<T>(path: string, token: string): Promise<T> {
+export async function api<T>(
+  path: string,
+  token: string,
+  options?: { method: "POST"; body: unknown },
+): Promise<T> {
   const response = await fetch(path, {
-    headers: { Authorization: `Bearer ${token}` },
+    method: options?.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options ? { "Content-Type": "application/json" } : {}),
+    },
+    body: options ? JSON.stringify(options.body) : undefined,
   });
   if (!response.ok) {
     if (response.status === 401)

@@ -1,4 +1,6 @@
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -7,6 +9,11 @@ from .settings import Settings
 
 class SupabaseError(RuntimeError):
     pass
+
+
+def workout_local_date(started_at: str, timezone_name: str) -> date:
+    timestamp = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    return timestamp.astimezone(ZoneInfo(timezone_name)).date()
 
 
 class SupabaseGateway:
@@ -51,6 +58,51 @@ class SupabaseGateway:
         total = response.headers.get("content-range", "*/0").split("/")[-1]
         return response.json(), int(total) if total.isdigit() else 0
 
+    def list_ftp_records(self, token: str, user_id: str) -> list[dict[str, Any]]:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/ftp_records",
+                params={"select": "effective_date,ftp_watts,recorded_at",
+                        "user_id": f"eq.{user_id}", "order": "effective_date.desc"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load FTP history") from exc
+        return response.json()
+
+    def ftp_record_on(self, token: str, user_id: str, day: date) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/ftp_records",
+                params={"select": "effective_date,ftp_watts", "user_id": f"eq.{user_id}",
+                        "effective_date": f"lte.{day.isoformat()}",
+                        "order": "effective_date.desc", "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load workout FTP") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def upsert_ftp_record(self, token: str, user_id: str,
+                          effective_date: date, ftp_watts: int) -> dict[str, Any]:
+        headers = self._headers(token)
+        headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/ftp_records",
+                params={"on_conflict": "user_id,effective_date"},
+                json={"user_id": user_id, "effective_date": effective_date.isoformat(),
+                      "ftp_watts": ftp_watts},
+                headers=headers, timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not save FTP record") from exc
+        return response.json()[0]
+
     def workout_detail(self, token: str, user_id: str, workout_id: str) -> dict[str, Any] | None:
         try:
             workout_response = httpx.get(
@@ -75,7 +127,10 @@ class SupabaseGateway:
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not load workout details") from exc
         streams = stream_response.json()
-        return {"workout": workouts[0], "samples": streams[0]["samples"] if streams else []}
+        workout = workouts[0]
+        local_date = workout_local_date(workout["started_at"], self.settings.garmin_timezone)
+        ftp = self.ftp_record_on(token, user_id, local_date)
+        return {"workout": workout, "samples": streams[0]["samples"] if streams else [], "ftp": ftp}
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:

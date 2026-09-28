@@ -4,6 +4,7 @@ import { configured, supabase } from "./supabase";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
 import WorkoutDetail from "./WorkoutDetail";
+import FtpModal, { type FtpRecord } from "./FtpModal";
 
 type Workout = {
   id: string;
@@ -140,6 +141,28 @@ function Dashboard({
   const [connection, setConnection] = useState<ConnectionResponse | null>(null);
   const [userId, setUserId] = useState("");
   const [error, setError] = useState("");
+  const [ftpRecords, setFtpRecords] = useState<FtpRecord[]>([]);
+  const [ftpError, setFtpError] = useState("");
+  const [ftpModalOpen, setFtpModalOpen] = useState(false);
+
+  const loadFtp = useCallback(async () => {
+    try {
+      const history = await api<{ items: FtpRecord[] }>(
+        "/api/ftp",
+        session.access_token,
+      );
+      setFtpRecords(history.items);
+      setFtpError("");
+    } catch (cause) {
+      setFtpError(
+        cause instanceof Error ? cause.message : "Could not load FTP history.",
+      );
+    }
+  }, [session.access_token]);
+
+  useEffect(() => {
+    void loadFtp();
+  }, [loadFtp]);
 
   const load = useCallback(async () => {
     setLoadingWorkouts(true);
@@ -170,6 +193,10 @@ function Dashboard({
     void load();
   }, [load]);
   const total = workouts?.total ?? 0;
+  const currentFtp = ftpRecords.find(
+    (record) =>
+      new Date(`${record.effective_date}T00:00:00`).getTime() <= Date.now(),
+  );
 
   return (
     <div className="app-shell">
@@ -193,7 +220,22 @@ function Dashboard({
               <span className="workout-count">({total.toLocaleString()})</span>
             )}
           </h1>
+          <button
+            className="ftp-trigger"
+            type="button"
+            onClick={() => setFtpModalOpen(true)}
+          >
+            <span>FTP</span>
+            <strong>
+              {currentFtp ? `${currentFtp.ftp_watts} W` : "Add FTP"}
+            </strong>
+          </button>
         </div>
+        {ftpError && (
+          <p className="error-box" role="alert">
+            {ftpError} <button onClick={() => void loadFtp()}>Retry</button>
+          </p>
+        )}
         {connection?.connected === false && (
           <section className="connection-banner">
             <div className="connection-icon">↗</div>
@@ -346,6 +388,14 @@ function Dashboard({
           )}
         </section>
       </main>
+      {ftpModalOpen && (
+        <FtpModal
+          session={session}
+          records={ftpRecords}
+          onClose={() => setFtpModalOpen(false)}
+          onSaved={loadFtp}
+        />
+      )}
     </div>
   );
 }

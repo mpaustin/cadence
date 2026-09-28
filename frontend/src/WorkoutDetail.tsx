@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
+import { estimatePowerSamples } from "./powerEstimate";
 
 type MetricKey =
   | "hr"
   | "power"
+  | "estimated_power_w"
   | "speed_mps"
   | "cadence"
   | "altitude_m"
@@ -28,7 +30,11 @@ type Workout = {
   avg_speed_mps: number | null;
   calories: number | null;
 };
-type Detail = { workout: Workout; samples: Sample[] };
+type Detail = {
+  workout: Workout;
+  samples: Sample[];
+  ftp: { effective_date: string; ftp_watts: number } | null;
+};
 type Metric = {
   key: MetricKey;
   label: string;
@@ -50,6 +56,14 @@ const METRICS: Metric[] = [
   {
     key: "power",
     label: "Power",
+    unit: "W",
+    color: "#9566c8",
+    display: (v) => v,
+    decimals: 0,
+  },
+  {
+    key: "estimated_power_w",
+    label: "Estimated power",
     unit: "W",
     color: "#9566c8",
     display: (v) => v,
@@ -339,6 +353,9 @@ function MetricChart({
               fill="none"
               stroke={series.metric.color}
               strokeWidth="2.5"
+              strokeDasharray={
+                series.metric.key === "estimated_power_w" ? "6 4" : undefined
+              }
               strokeLinejoin="round"
               strokeLinecap="round"
             />
@@ -426,8 +443,16 @@ export default function WorkoutDetail({
 
   const workout = detail?.workout;
   const samples = detail?.samples ?? [];
+  const ftp = detail?.ftp ?? null;
+  const chartSamples = useMemo(
+    () =>
+      ftp && workout?.avg_power_w == null
+        ? estimatePowerSamples(samples, ftp.ftp_watts)
+        : samples,
+    [samples, ftp, workout?.avg_power_w],
+  );
   const availableMetrics = METRICS.filter((metric) =>
-    hasMetric(samples, metric),
+    hasMetric(chartSamples, metric),
   );
   const selectedMetrics = availableMetrics.filter((metric) =>
     selectedKeys.includes(metric.key),
@@ -595,10 +620,20 @@ export default function WorkoutDetail({
                     ))}
                   </div>
                   {selectedMetrics.length ? (
-                    <MetricChart samples={samples} metrics={selectedMetrics} />
+                    <MetricChart
+                      samples={chartSamples}
+                      metrics={selectedMetrics}
+                    />
                   ) : (
                     <p className="detail-state">
                       Select a metric to view the chart.
+                    </p>
+                  )}
+                  {selectedKeys.includes("estimated_power_w") && ftp && (
+                    <p className="estimate-note">
+                      Estimated from heart rate and the {ftp.ftp_watts} W FTP
+                      effective for this ride. Treat the curve as an approximate
+                      trend.
                     </p>
                   )}
                 </>
