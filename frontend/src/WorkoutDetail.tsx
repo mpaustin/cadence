@@ -6,7 +6,9 @@ import {
   averageEstimatedPower,
   estimateRoadPowerSamples,
 } from "./roadPowerEstimate";
-import PowerSettingsModal, { type PowerProfile } from "./PowerSettingsModal";
+import PowerSettingsModal, {
+  type WorkoutPowerSettings,
+} from "./PowerSettingsModal";
 
 type MetricKey =
   | "hr"
@@ -38,7 +40,7 @@ type Detail = {
   workout: Workout;
   samples: Sample[];
   ftp: { effective_date: string; ftp_watts: number } | null;
-  power_profile: PowerProfile | null;
+  power_settings: WorkoutPowerSettings | null;
 };
 type Metric = {
   key: MetricKey;
@@ -450,7 +452,7 @@ export default function WorkoutDetail({
   const workout = detail?.workout;
   const samples = detail?.samples ?? [];
   const ftp = detail?.ftp ?? null;
-  const profile = detail?.power_profile ?? null;
+  const powerSettings = detail?.power_settings ?? null;
   const canEstimate =
     workout?.avg_power_w == null &&
     !samples.some((sample) => sample.power != null) &&
@@ -459,10 +461,10 @@ export default function WorkoutDetail({
     );
   const chartSamples = useMemo(
     () =>
-      profile && canEstimate
-        ? estimateRoadPowerSamples(samples, profile)
+      powerSettings && canEstimate
+        ? estimateRoadPowerSamples(samples, powerSettings)
         : samples,
-    [samples, profile, canEstimate],
+    [samples, powerSettings, canEstimate],
   );
   const estimatedAvgPower = canEstimate
     ? averageEstimatedPower(chartSamples)
@@ -647,9 +649,9 @@ export default function WorkoutDetail({
                         type="button"
                         onClick={() => setSettingsOpen(true)}
                       >
-                        {profile
-                          ? "Estimate settings"
-                          : "Add weights for power estimate"}
+                        {powerSettings
+                          ? "Ride power settings"
+                          : "Add weights for this ride"}
                       </button>
                     )}
                   </div>
@@ -663,15 +665,17 @@ export default function WorkoutDetail({
                       Select a metric to view the chart.
                     </p>
                   )}
-                  {selectedKeys.includes("estimated_power_w") && profile && (
-                    <p className="estimate-note">
-                      Road-load estimate from speed and grade using{" "}
-                      {Math.round(profile.rider_weight_kg * 2.20462)} lb rider
-                      and {Math.round(profile.bike_weight_kg * 2.20462)} lb
-                      bike. Assumes still air, solo riding, and road tires.{" "}
-                      {ftp ? `Ride FTP: ${ftp.ftp_watts} W.` : ""}
-                    </p>
-                  )}
+                  {selectedKeys.includes("estimated_power_w") &&
+                    powerSettings && (
+                      <p className="estimate-note">
+                        Road-load estimate from speed and grade using{" "}
+                        {Math.round(powerSettings.rider_weight_kg * 2.20462)} lb
+                        rider and{" "}
+                        {Math.round(powerSettings.bike_weight_kg * 2.20462)} lb
+                        bike. Assumes still air, solo riding, and road tires.{" "}
+                        {ftp ? `Ride FTP: ${ftp.ftp_watts} W.` : ""}
+                      </p>
+                    )}
                 </>
               ) : (
                 <p className="detail-state">
@@ -685,11 +689,12 @@ export default function WorkoutDetail({
       {settingsOpen && (
         <PowerSettingsModal
           session={session}
-          profile={profile}
+          workoutId={workoutId}
+          settings={powerSettings}
           onClose={() => setSettingsOpen(false)}
           onSaved={(saved) =>
             setDetail((current) =>
-              current ? { ...current, power_profile: saved } : current,
+              current ? { ...current, power_settings: saved } : current,
             )
           }
         />

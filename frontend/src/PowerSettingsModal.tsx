@@ -3,28 +3,31 @@ import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
 import type { RoadPowerSettings } from "./roadPowerEstimate";
 
-export type PowerProfile = RoadPowerSettings & { updated_at: string };
+export type WorkoutPowerSettings = RoadPowerSettings & { updated_at: string };
 
 const POUNDS_PER_KG = 2.2046226218;
 
 export default function PowerSettingsModal({
   session,
-  profile,
+  workoutId,
+  settings,
   onClose,
   onSaved,
 }: {
   session: Session;
-  profile: PowerProfile | null;
+  workoutId: string;
+  settings: WorkoutPowerSettings | null;
   onClose: () => void;
-  onSaved: (profile: PowerProfile) => void;
+  onSaved: (settings: WorkoutPowerSettings) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [riderLbs, setRiderLbs] = useState(
-    profile ? (profile.rider_weight_kg * POUNDS_PER_KG).toFixed(1) : "",
+    settings ? (settings.rider_weight_kg * POUNDS_PER_KG).toFixed(1) : "",
   );
   const [bikeLbs, setBikeLbs] = useState(
-    profile ? (profile.bike_weight_kg * POUNDS_PER_KG).toFixed(1) : "",
+    settings ? (settings.bike_weight_kg * POUNDS_PER_KG).toFixed(1) : "",
   );
+  const [useForFuture, setUseForFuture] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,14 +47,15 @@ export default function PowerSettingsModal({
     setSaving(true);
     setError("");
     try {
-      const saved = await api<PowerProfile>(
-        "/api/power-profile",
+      const saved = await api<WorkoutPowerSettings>(
+        `/api/workouts/${workoutId}/power-settings`,
         session.access_token,
         {
           method: "POST",
           body: {
             rider_weight_kg: Number(riderKg.toFixed(2)),
             bike_weight_kg: Number(bikeKg.toFixed(2)),
+            use_for_future: useForFuture,
           },
         },
       );
@@ -74,12 +78,12 @@ export default function PowerSettingsModal({
       aria-labelledby="power-settings-title"
     >
       <div className="ftp-dialog-head">
-        <h2 id="power-settings-title">Power estimate settings</h2>
+        <h2 id="power-settings-title">Ride power settings</h2>
         <button
           type="button"
           className="ftp-close"
           onClick={() => dialogRef.current?.close()}
-          aria-label="Close power estimate settings"
+          aria-label="Close ride power settings"
         >
           ×
         </button>
@@ -111,16 +115,22 @@ export default function PowerSettingsModal({
             />
           </label>
         </div>
-        <p className="estimate-note">
-          Used for the road-load estimate on rides without measured power.
-        </p>
+        <label className="power-future-option">
+          <input
+            type="checkbox"
+            checked={useForFuture}
+            onChange={(event) => setUseForFuture(event.target.checked)}
+          />
+          Use these weights for future rides
+        </label>
+        <p className="estimate-note">Other rides keep their saved weights.</p>
         {error && (
           <p className="error-box" role="alert">
             {error}
           </p>
         )}
         <button className="ftp-save" type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save weights"}
+          {saving ? "Saving…" : "Save ride weights"}
         </button>
       </form>
     </dialog>

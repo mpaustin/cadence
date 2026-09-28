@@ -227,24 +227,23 @@ function Dashboard({
 
     async function estimateListedWorkouts() {
       try {
-        const profile = await api<RoadPowerSettings | null>(
-          "/api/power-profile",
-          session.access_token,
-        );
-        if (!profile) return;
-        const settings = profile;
         let next = 0;
         async function worker() {
           while (!cancelled && next < candidates.length) {
             const workout = candidates[next++];
             try {
-              const detail = await api<{ samples: PowerStream[] }>(
-                `/api/workouts/${workout.id}`,
-                session.access_token,
-              );
-              const average = averageEstimatedPower(
-                estimateRoadPowerSamples(detail.samples, settings),
-              );
+              const detail = await api<{
+                samples: PowerStream[];
+                power_settings: RoadPowerSettings | null;
+              }>(`/api/workouts/${workout.id}`, session.access_token);
+              const average = detail.power_settings
+                ? averageEstimatedPower(
+                    estimateRoadPowerSamples(
+                      detail.samples,
+                      detail.power_settings,
+                    ),
+                  )
+                : null;
               if (!cancelled)
                 setEstimatedPower((current) => ({
                   ...current,

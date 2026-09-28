@@ -46,6 +46,26 @@ class PowerProfileInput(BaseModel):
     bike_weight_kg: float = Field(ge=3, le=80)
 
 
+class WorkoutPowerSettingsInput(PowerProfileInput):
+    use_for_future: bool = False
+
+
+@app.post("/api/workouts/{workout_id}/power-settings")
+def save_workout_power_settings(
+    workout_id: UUID,
+    settings: WorkoutPowerSettingsInput,
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+) -> dict:
+    token, _ = auth
+    try:
+        return SupabaseGateway(get_settings()).save_workout_power_settings(
+            token, str(workout_id), settings.rider_weight_kg,
+            settings.bike_weight_kg, settings.use_for_future,
+        )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/power-profile")
 def power_profile(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict | None:
     token, user_id = auth

@@ -135,6 +135,40 @@ class SupabaseGateway:
             raise SupabaseError("Could not save power estimate settings") from exc
         return response.json()[0]
 
+    def power_settings_for_workout(self, token: str, user_id: str,
+                                   workout_id: str) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/workout_power_settings",
+                params={"select": "rider_weight_kg,bike_weight_kg,updated_at",
+                        "workout_id": f"eq.{workout_id}", "user_id": f"eq.{user_id}",
+                        "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load workout power settings") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def save_workout_power_settings(self, token: str, workout_id: str,
+                                    rider_weight_kg: float, bike_weight_kg: float,
+                                    use_for_future: bool) -> dict[str, Any]:
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/rpc/save_workout_power_settings",
+                json={"p_workout_id": workout_id,
+                      "p_rider_weight_kg": rider_weight_kg,
+                      "p_bike_weight_kg": bike_weight_kg,
+                      "p_use_for_future": use_for_future},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not save workout power settings") from exc
+        result = response.json()
+        return result[0] if isinstance(result, list) else result
+
     def workout_detail(self, token: str, user_id: str, workout_id: str) -> dict[str, Any] | None:
         try:
             workout_response = httpx.get(
@@ -162,9 +196,9 @@ class SupabaseGateway:
         workout = workouts[0]
         local_date = workout_local_date(workout["started_at"], self.settings.garmin_timezone)
         ftp = self.ftp_record_on(token, user_id, local_date)
-        profile = self.power_profile(token, user_id)
+        power_settings = self.power_settings_for_workout(token, user_id, workout_id)
         return {"workout": workout, "samples": streams[0]["samples"] if streams else [],
-                "ftp": ftp, "power_profile": profile}
+                "ftp": ftp, "power_settings": power_settings}
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
