@@ -4,7 +4,13 @@ import { api } from "./api";
 import { formatMovingTime } from "./format";
 
 type MetricKey =
-  "hr" | "power" | "speed_mps" | "cadence" | "altitude_m" | "temperature_c";
+  | "hr"
+  | "power"
+  | "speed_mps"
+  | "cadence"
+  | "altitude_m"
+  | "grade_pct"
+  | "temperature_c";
 type Sample = { t: number } & Partial<Record<MetricKey, number>>;
 type Workout = {
   id: string;
@@ -72,6 +78,14 @@ const METRICS: Metric[] = [
     color: "#658750",
     display: (v) => v * 3.28084,
     decimals: 0,
+  },
+  {
+    key: "grade_pct",
+    label: "Grade",
+    unit: "%",
+    color: "#267d76",
+    display: (v) => v,
+    decimals: 1,
   },
   {
     key: "temperature_c",
@@ -175,7 +189,9 @@ function MetricChart({
       }
       const padding = Math.max(1, (max - min) * 0.08);
       const low =
-        metric.key === "temperature_c" || metric.key === "altitude_m"
+        metric.key === "temperature_c" ||
+        metric.key === "altitude_m" ||
+        metric.key === "grade_pct"
           ? min - padding
           : Math.max(0, min - padding);
       const high = max + padding;
@@ -242,6 +258,7 @@ function MetricChart({
               : point
                 ? formatted(point.value, series.metric.decimals)
                 : "—";
+          const displayValue = `${value}${series.metric.unit === "%" ? "%" : ` ${series.metric.unit}`}`;
           return (
             <div className="chart-readout" key={series.metric.key}>
               <span
@@ -249,9 +266,7 @@ function MetricChart({
                 style={{ backgroundColor: series.metric.color }}
               />
               <span>{series.metric.label}</span>
-              <strong>
-                {value} {series.metric.unit}
-              </strong>
+              <strong>{displayValue}</strong>
             </div>
           );
         })}

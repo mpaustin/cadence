@@ -515,16 +515,18 @@ tbody tr:hover {
   font-variant-numeric: tabular-nums;
 }
 .chart-readouts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 18px;
   min-width: 650px;
   margin-bottom: 14px;
 }
 .chart-readout {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   color: #6d796b;
   font-size: 12px;
   white-space: nowrap;
@@ -533,6 +535,7 @@ tbody tr:hover {
   color: #303f30;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .metric-chart {
   display: block;

@@ -3,6 +3,7 @@
 import logging
 import math
 import sqlite3
+from bisect import bisect_left
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -33,6 +34,49 @@ def _sample(timestamp: datetime, start: datetime, elapsed_time_s: int | None,
     return sample if len(sample) > 1 else None
 
 
+def derive_grade(samples: list[dict], window_m: float = 100) -> list[dict]:
+    """Estimate road grade over a centered distance window when FIT omits it."""
+    points = sorted(
+        (sample["distance_m"], sample["altitude_m"])
+        for sample in samples
+        if "distance_m" in sample and "altitude_m" in sample
+    )
+    distances: list[float] = []
+    altitudes: list[float] = []
+    for distance, altitude in points:
+        if not distances or distance > distances[-1]:
+            distances.append(distance)
+            altitudes.append(altitude)
+    if len(distances) < 2:
+        return samples
+
+    def altitude_at(distance: float) -> float:
+        index = bisect_left(distances, distance)
+        if index == 0:
+            return altitudes[0]
+        if index == len(distances):
+            return altitudes[-1]
+        if distances[index] == distance:
+            return altitudes[index]
+        fraction = (distance - distances[index - 1]) / (distances[index] - distances[index - 1])
+        return altitudes[index - 1] + fraction * (altitudes[index] - altitudes[index - 1])
+
+    half_window = window_m / 2
+    for sample in samples:
+        if "grade_pct" in sample or "distance_m" not in sample:
+            continue
+        if sample.get("speed_mps", 1) < 0.5:
+            continue
+        distance = sample["distance_m"]
+        left = max(distances[0], distance - half_window)
+        right = min(distances[-1], distance + half_window)
+        if right - left < 30:
+            continue
+        grade = round(100 * (altitude_at(right) - altitude_at(left)) / (right - left), 1)
+        sample["grade_pct"] = 0.0 if grade == 0 else grade
+    return samples
+
+
 def _fit_samples(path: Path, start: datetime, elapsed_time_s: int | None) -> list[dict]:
     import fitfile  # GarminDB's optional dependency
 
@@ -46,18 +90,21 @@ def _fit_samples(path: Path, start: datetime, elapsed_time_s: int | None) -> lis
         if timestamp.tzinfo is None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
         speed_kph = _number(fields.get("speed"), 3)
+        distance_km = _number(fields.get("distance"), 5)
         sample = _sample(
             timestamp, start, elapsed_time_s,
             hr=fields.get("heart_rate"),
             power=fields.get("power"),
             speed_mps=speed_kph / 3.6 if speed_kph is not None else None,
+            distance_m=distance_km * 1000 if distance_km is not None else None,
+            grade_pct=fields.get("grade"),
             cadence=fields.get("cadence"),
             altitude_m=fields.get("altitude"),
             temperature_c=fields.get("temperature"),
         )
         if sample is not None:
             samples.append(sample)
-    return samples
+    return derive_grade(samples)
 
 
 def _sqlite_samples(path: Path, activity_id: str, start: datetime,
@@ -66,7 +113,7 @@ def _sqlite_samples(path: Path, activity_id: str, start: datetime,
     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
-            """select timestamp, hr, speed, cadence, altitude, temperature
+            """select timestamp, hr, speed, distance, cadence, altitude, temperature
                from activity_records where activity_id = ? order by timestamp""",
             (activity_id,),
         ).fetchall()
@@ -82,13 +129,14 @@ def _sqlite_samples(path: Path, activity_id: str, start: datetime,
             timestamp, start, elapsed_time_s,
             hr=row["hr"],
             speed_mps=speed * (1 / 3.6 if metric else 0.44704) if speed is not None else None,
+            distance_m=row["distance"] * (1000 if metric else 1609.344) if row["distance"] is not None else None,
             cadence=row["cadence"],
             altitude_m=altitude * (1 if metric else 0.3048) if altitude is not None else None,
             temperature_c=temperature if metric or temperature is None else (temperature - 32) * 5 / 9,
         )
         if sample is not None:
             samples.append(sample)
-    return samples
+    return derive_grade(samples)
 
 
 def read_samples(*, activity_id: str, started_at: str, elapsed_time_s: int | None,
