@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
 import { api } from "./api";
+import { formatMovingTime } from "./format";
 import WorkoutDetail from "./WorkoutDetail";
 
 type Workout = {
@@ -30,11 +31,6 @@ const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
 const feet = (value: number | null) =>
   value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
-const moving = (value: number | null) =>
-  value == null
-    ? "—"
-    : `${Math.floor(value / 3600)}:${String(Math.floor((value % 3600) / 60)).padStart(2, "0")}`;
-
 function AuthScreen() {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -278,7 +274,7 @@ function Dashboard({
                       <span className="type-tag">{workout.activity_type}</span>
                     </td>
                     <td>{miles(workout.distance_m)}</td>
-                    <td>{moving(workout.moving_time_s)}</td>
+                    <td>{formatMovingTime(workout.moving_time_s)}</td>
                     <td>{feet(workout.elevation_gain_m)}</td>
                     <td>
                       {workout.avg_heart_rate_bpm == null

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
+import { formatMovingTime } from "./format";
 
 type MetricKey =
   "hr" | "power" | "speed_mps" | "cadence" | "altitude_m" | "temperature_c";
@@ -81,15 +82,6 @@ const METRICS: Metric[] = [
     decimals: 0,
   },
 ];
-
-function duration(value: number | null) {
-  if (value == null) return null;
-  const hours = Math.floor(value / 3600);
-  const minutes = Math.floor((value % 3600) / 60);
-  return hours
-    ? `${hours}h ${String(minutes).padStart(2, "0")}m`
-    : `${minutes}m`;
-}
 
 function chartTime(seconds: number) {
   const hours = Math.floor(seconds / 3600);
@@ -337,7 +329,7 @@ export default function WorkoutDetail({
         },
         workout.moving_time_s != null && {
           label: "Moving time",
-          value: duration(workout.moving_time_s)!,
+          value: formatMovingTime(workout.moving_time_s),
         },
         workout.elevation_gain_m != null && {
           label: "Elevation gain",
