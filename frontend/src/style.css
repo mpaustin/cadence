@@ -516,7 +516,7 @@ tbody tr:hover {
 }
 .chart-readouts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 10px 18px;
   min-width: 650px;
   margin-bottom: 14px;

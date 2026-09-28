@@ -137,7 +137,11 @@ const RIGHT = 18;
 const TOP = 20;
 const BOTTOM = 42;
 
-function nearestPoint(points: ChartPoint[], time: number): ChartPoint | null {
+function nearestPoint<T extends { t: number }>(
+  points: T[],
+  time: number,
+): T | null {
+  if (!points.length) return null;
   let lo = 0;
   let hi = points.length;
   while (lo < hi) {
@@ -168,6 +172,15 @@ function MetricChart({
     const lastTime = Math.max(1, times.at(-1) ?? 1);
     const plotWidth = WIDTH - LEFT - RIGHT;
     const plotHeight = HEIGHT - TOP - BOTTOM;
+    const gradePoints = samples
+      .filter(
+        (sample) =>
+          Number.isFinite(sample.t) &&
+          sample.grade_pct != null &&
+          Number.isFinite(sample.grade_pct),
+      )
+      .map((sample) => ({ t: sample.t, value: sample.grade_pct! }))
+      .sort((a, b) => a.t - b.t);
     const series: ChartSeries[] = metrics.map((metric) => {
       const raw = samples
         .filter(
@@ -210,7 +223,7 @@ function MetricChart({
         .join(" ");
       return { metric, points, path, min, max };
     });
-    return { times, lastTime, plotWidth, plotHeight, series };
+    return { times, lastTime, plotWidth, plotHeight, series, gradePoints };
   }, [samples, metrics]);
 
   function trackPointer(event: React.PointerEvent<SVGSVGElement>) {
@@ -258,7 +271,18 @@ function MetricChart({
               : point
                 ? formatted(point.value, series.metric.decimals)
                 : "—";
-          const displayValue = `${value}${series.metric.unit === "%" ? "%" : ` ${series.metric.unit}`}`;
+          const showElevationGrade =
+            series.metric.key === "altitude_m" &&
+            hoveredTime != null &&
+            chart.gradePoints.length > 0 &&
+            !metrics.some((metric) => metric.key === "grade_pct");
+          const gradePoint = showElevationGrade
+            ? nearestPoint(chart.gradePoints, hoveredTime)
+            : null;
+          const elevationGrade = showElevationGrade
+            ? ` · ${gradePoint ? `${formatted(gradePoint.value, 1)}% grade` : "grade —"}`
+            : "";
+          const displayValue = `${value}${series.metric.unit === "%" ? "%" : ` ${series.metric.unit}`}${elevationGrade}`;
           return (
             <div className="chart-readout" key={series.metric.key}>
               <span
