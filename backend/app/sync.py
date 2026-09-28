@@ -1,0 +1,96 @@
+"""Run GarminDB, then copy its activity summaries to Supabase.
+
+GarminDB is an optional, local dependency. Its credentials stay in its own
+~/.GarminDb configuration, never in the browser or Supabase database.
+"""
+
+import argparse
+import json
+import sqlite3
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .settings import Settings, get_settings
+from .supabase import SupabaseGateway
+
+
+def seconds(value: str | None) -> int | None:
+    if value is None:
+        return None
+    hour, minute, second = value.split(":")
+    return round(int(hour) * 3600 + int(minute) * 60 + float(second))
+
+
+def normalize(row: sqlite3.Row, *, metric: bool, timezone_name: str, user_id: str, account_id: str) -> dict:
+    local = datetime.fromisoformat(row["start_time"])
+    if local.tzinfo is None:
+        local = local.replace(tzinfo=ZoneInfo(timezone_name))
+    distance = row["distance"]
+    ascent = row["ascent"]
+    return {
+        "user_id": user_id,
+        "garmin_account_id": account_id,
+        "garmin_activity_id": str(row["activity_id"]),
+        "started_at": local.isoformat(),
+        "name": row["name"] or "Untitled workout",
+        "activity_type": row["sport"] or row["type"] or "other",
+        "distance_m": round(distance * (1000 if metric else 1609.344), 2) if distance is not None else None,
+        "moving_time_s": seconds(row["moving_time"]),
+        "elapsed_time_s": seconds(row["elapsed_time"]),
+        "elevation_gain_m": round(ascent * (1 if metric else 0.3048), 2) if ascent is not None else None,
+        "avg_heart_rate_bpm": row["avg_hr"],
+        "avg_power_w": None,  # GarminDB's activity summary does not expose power.
+    }
+
+
+def read_activities(path: Path) -> list[sqlite3.Row]:
+    if not path.is_file():
+        raise FileNotFoundError(f"GarminDB activities database not found: {path}")
+    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """select activity_id, name, type, sport, start_time, distance,
+                      moving_time, elapsed_time, ascent, avg_hr
+               from activities where start_time is not null
+               order by start_time desc"""
+        ).fetchall()
+
+
+def sync(settings: Settings, *, skip_download: bool = False) -> int:
+    if not settings.garmin_owner_user_id:
+        raise ValueError("Set GARMIN_OWNER_USER_ID to the account ID shown in the app")
+    config_path = Path(settings.garmin_config_path).expanduser()
+    config = json.loads(config_path.read_text())
+    garmin_login = config["credentials"]["user"].strip().lower()
+    if not garmin_login:
+        raise ValueError("GarminDB config has no Garmin login")
+    if not skip_download:
+        subprocess.run(
+            [settings.garmin_cli, "--activities", "--download", "--import", "--latest"],
+            check=True, timeout=1800,
+        )
+    gateway = SupabaseGateway(settings)
+    account_id = gateway.upsert_account(settings.garmin_owner_user_id, garmin_login)
+    metric = bool(config.get("settings", {}).get("metric", False))
+    rows = [
+        normalize(row, metric=metric, timezone_name=settings.garmin_timezone,
+                  user_id=settings.garmin_owner_user_id, account_id=account_id)
+        for row in read_activities(Path(settings.garmin_db_path).expanduser())
+    ]
+    gateway.upsert_workouts(rows)
+    gateway.mark_synced(account_id)
+    return len(rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sync GarminDB activities into Supabase")
+    parser.add_argument("--skip-download", action="store_true", help="Import an existing GarminDB SQLite file")
+    args = parser.parse_args()
+    count = sync(get_settings(), skip_download=args.skip_download)
+    print(f"Synced {count} workouts")
+
+
+if __name__ == "__main__":
+    main()

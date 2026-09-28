@@ -1,0 +1,24 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[1] / ".env", extra="ignore")
+
+    supabase_url: str
+    supabase_publishable_key: str
+    supabase_service_role_key: str
+    garmin_owner_user_id: str = ""
+    garmin_db_path: str = "~/HealthData/DBs/garmin_activities.db"
+    garmin_config_path: str = "~/.GarminDb/GarminConnectConfig.json"
+    garmin_timezone: str = "America/Chicago"
+    garmin_cli: str = "garmindb_cli.py"
+    garmin_sync_interval_hours: int = Field(default=12, ge=1)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

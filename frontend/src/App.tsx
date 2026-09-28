@@ -1,0 +1,351 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { configured, supabase } from "./supabase";
+
+type Workout = {
+  id: string;
+  started_at: string;
+  name: string;
+  activity_type: string;
+  distance_m: number | null;
+  moving_time_s: number | null;
+  elevation_gain_m: number | null;
+  avg_heart_rate_bpm: number | null;
+  avg_power_w: number | null;
+};
+type WorkoutResponse = {
+  items: Workout[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+type ConnectionResponse = {
+  connected: boolean;
+  account: { garmin_login: string; last_synced_at: string | null } | null;
+};
+
+async function api<T>(path: string, token: string): Promise<T> {
+  const response = await fetch(path, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 401
+        ? "Your session expired. Sign in again."
+        : "Could not load data from the API.",
+    );
+  return response.json() as Promise<T>;
+}
+
+const miles = (value: number | null) =>
+  value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
+const feet = (value: number | null) =>
+  value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
+const moving = (value: number | null) =>
+  value == null
+    ? "—"
+    : `${Math.floor(value / 3600)}:${String(Math.floor((value % 3600) / 60)).padStart(2, "0")}`;
+
+function AuthScreen() {
+  const [signup, setSignup] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      if (signup) {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) throw error;
+        if (!data.session)
+          setMessage("Check your email for a confirmation link, then sign in.");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (error) throw error;
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-panel">
+        <div className="auth-card">
+          <div className="brand">
+            <span className="brand-mark">C</span>
+            <span>CADENCE</span>
+          </div>
+          <h1>{signup ? "Create account" : "Sign in"}</h1>
+          <form onSubmit={submit}>
+            <label htmlFor="email">Email address</label>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+            />
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              autoComplete={signup ? "new-password" : "current-password"}
+              minLength={6}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="••••••••"
+            />
+            {message && (
+              <p className="form-message" role="status">
+                {message}
+              </p>
+            )}
+            <button className="primary-button" disabled={busy}>
+              {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
+              <span aria-hidden>→</span>
+            </button>
+          </form>
+          <p className="auth-switch">
+            {signup ? "Already have an account?" : "New here?"}{" "}
+            <button
+              onClick={() => {
+                setSignup(!signup);
+                setMessage("");
+              }}
+            >
+              {signup ? "Sign in" : "Create an account"}
+            </button>
+          </p>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Dashboard({
+  session,
+  onSignOut,
+}: {
+  session: Session;
+  onSignOut: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const [workouts, setWorkouts] = useState<WorkoutResponse | null>(null);
+  const [connection, setConnection] = useState<ConnectionResponse | null>(null);
+  const [userId, setUserId] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const [list, linked, me] = await Promise.all([
+        api<WorkoutResponse>(
+          `/api/workouts?page=${page}`,
+          session.access_token,
+        ),
+        api<ConnectionResponse>("/api/garmin-connection", session.access_token),
+        api<{ user_id: string }>("/api/me", session.access_token),
+      ]);
+      setWorkouts(list);
+      setConnection(linked);
+      setUserId(me.user_id);
+      setError("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not load workouts.",
+      );
+    }
+  }, [page, session.access_token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const total = workouts?.total ?? 0;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark">C</span>
+          <span>CADENCE</span>
+        </div>
+        <div className="top-actions">
+          <span className="user-email">{session.user.email}</span>
+          <button className="text-button" onClick={onSignOut}>
+            Sign out <span aria-hidden>↗</span>
+          </button>
+        </div>
+      </header>
+      <main className="dashboard">
+        <div className="page-heading">
+          <h1>
+            Workouts <span className="workout-count">({total.toLocaleString()})</span>
+          </h1>
+        </div>
+        {connection?.connected === false && (
+          <section className="connection-banner">
+            <div className="connection-icon">↗</div>
+            <div>
+              <strong>Garmin connection pending</strong>
+              <p>Run the GarminDB worker after configuring your account.</p>
+              {userId && (
+                <button
+                  className="copy-id"
+                  onClick={() => void navigator.clipboard.writeText(userId)}
+                >
+                  Copy account ID for Garmin setup
+                </button>
+              )}
+            </div>
+            <span className="status-pill">Setup needed</span>
+          </section>
+        )}
+        <section className="workout-section">
+          {error && (
+            <p className="error-box" role="alert">
+              {error} <button onClick={() => void load()}>Retry</button>
+            </p>
+          )}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Workout</th>
+                  <th>Type</th>
+                  <th>Distance</th>
+                  <th>Moving</th>
+                  <th>Elevation</th>
+                  <th>Avg HR</th>
+                  <th>Avg power</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workouts?.items.map((workout) => (
+                  <tr key={workout.id}>
+                    <td className="date-cell">
+                      {new Intl.DateTimeFormat("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      }).format(new Date(workout.started_at))}
+                    </td>
+                    <td className="name-cell">{workout.name}</td>
+                    <td>
+                      <span className="type-tag">{workout.activity_type}</span>
+                    </td>
+                    <td>{miles(workout.distance_m)}</td>
+                    <td>{moving(workout.moving_time_s)}</td>
+                    <td>{feet(workout.elevation_gain_m)}</td>
+                    <td>
+                      {workout.avg_heart_rate_bpm == null
+                        ? "—"
+                        : `${workout.avg_heart_rate_bpm} bpm`}
+                    </td>
+                    <td>
+                      {workout.avg_power_w == null
+                        ? "—"
+                        : `${workout.avg_power_w} W`}
+                    </td>
+                  </tr>
+                ))}
+                {workouts?.items.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="empty-state">
+                      <span className="empty-icon">↝</span>
+                      <strong>No workouts yet</strong>
+                      <p>
+                        Once GarminDB syncs, your activities will appear here
+                        automatically.
+                      </p>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {total > 50 && (
+            <nav className="pagination" aria-label="Workout pages">
+              <span>
+                Page {page} of {Math.ceil(total / 50)}
+              </span>
+              <div>
+                <button disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  ← Previous
+                </button>
+                <button
+                  disabled={page * 50 >= total}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next →
+                </button>
+              </div>
+            </nav>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+    void supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => setSession(nextSession),
+    );
+    return () => listener.subscription.unsubscribe();
+  }, []);
+  if (!configured)
+    return (
+      <main className="setup-screen">
+        <div className="brand">
+          <span className="brand-mark">C</span>
+          <span>CADENCE</span>
+        </div>
+        <h1>Ready for your Supabase project</h1>
+        <p>
+          Copy <code>.env.example</code> to <code>.env.local</code> and add the
+          publishable key.
+        </p>
+      </main>
+    );
+  if (loading) return <div className="loading">Loading Cadence…</div>;
+  return session ? (
+    <Dashboard
+      session={session}
+      onSignOut={() => {
+        setSession(null);
+        void supabase?.auth.signOut({ scope: "local" });
+      }}
+    />
+  ) : (
+    <AuthScreen />
+  );
+}

@@ -1,0 +1,53 @@
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from .settings import get_settings
+from .supabase import SupabaseError, SupabaseGateway
+
+app = FastAPI(title="Cycling Assistant API", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET"], allow_headers=["Authorization"])
+
+
+def authenticated_user(authorization: Annotated[str | None, Header()] = None) -> tuple[str, str]:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Sign in required")
+    token = authorization[7:]
+    try:
+        user_id = SupabaseGateway(get_settings()).user_id_for_token(token)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Session expired")
+    return token, user_id
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/me")
+def me(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict[str, str]:
+    return {"user_id": auth[1]}
+
+
+@app.get("/api/workouts")
+def workouts(auth: Annotated[tuple[str, str], Depends(authenticated_user)], page: Annotated[int, Query(ge=1, le=10000)] = 1) -> dict:
+    token, user_id = auth
+    try:
+        rows, total = SupabaseGateway(get_settings()).list_workouts(token, user_id, page)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"items": rows, "total": total, "page": page, "page_size": 50}
+
+
+@app.get("/api/garmin-connection")
+def garmin_connection(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        account = SupabaseGateway(get_settings()).connection_for_user(token, user_id)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"connected": bool(account), "account": account}

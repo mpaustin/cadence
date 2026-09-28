@@ -1,0 +1,17 @@
+.venv/
+node_modules/
+dist/
+.env
+.env.local
+*.pyc
+__pycache__/
+.pytest_cache/
+.DS_Store
+*.db
+*.sqlite
+.database-password
+logs/
+*.tsbuildinfo
+*.egg-info/
+supabase/.temp/
+*.log

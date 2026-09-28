@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cycling-assistant-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.34,<1",
+  "httpx>=0.28,<1",
+  "pydantic-settings>=2.8,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]
+garmin = ["garmindb>=3.6,<4"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]

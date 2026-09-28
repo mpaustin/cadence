@@ -1,0 +1,116 @@
+from typing import Any
+
+import httpx
+
+from .settings import Settings
+
+
+class SupabaseError(RuntimeError):
+    pass
+
+
+class SupabaseGateway:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.base = settings.supabase_url.rstrip("/")
+
+    def _headers(self, token: str, *, count: bool = False, write: bool = False) -> dict[str, str]:
+        headers = {"apikey": self.settings.supabase_publishable_key, "Authorization": f"Bearer {token}"}
+        if count:
+            headers["Prefer"] = "count=exact"
+        if write:
+            headers = {
+                "apikey": self.settings.supabase_service_role_key,
+                "Authorization": f"Bearer {self.settings.supabase_service_role_key}",
+                "Prefer": "resolution=merge-duplicates,return=representation",
+            }
+        return headers
+
+    def user_id_for_token(self, token: str) -> str | None:
+        try:
+            response = httpx.get(f"{self.base}/auth/v1/user", headers=self._headers(token), timeout=10)
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Supabase Auth is unavailable") from exc
+        if response.status_code != 200:
+            return None
+        return response.json().get("id")
+
+    def list_workouts(self, token: str, user_id: str, page: int, page_size: int = 50) -> tuple[list[dict[str, Any]], int]:
+        params = {
+            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w",
+            "user_id": f"eq.{user_id}",
+            "order": "started_at.desc",
+            "limit": str(page_size),
+            "offset": str((page - 1) * page_size),
+        }
+        try:
+            response = httpx.get(f"{self.base}/rest/v1/workouts", params=params, headers=self._headers(token, count=True), timeout=15)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load workouts") from exc
+        total = response.headers.get("content-range", "*/0").split("/")[-1]
+        return response.json(), int(total) if total.isdigit() else 0
+
+    def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/garmin_accounts",
+                params={"select": "garmin_login,last_synced_at", "user_id": f"eq.{user_id}", "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load Garmin connection") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def upsert_account(self, user_id: str, garmin_login: str) -> str:
+        try:
+            existing = httpx.get(
+                f"{self.base}/rest/v1/garmin_accounts",
+                params={"select": "id,garmin_login", "user_id": f"eq.{user_id}", "limit": "1"},
+                headers=self._headers("", write=True), timeout=15,
+            )
+            existing.raise_for_status()
+            rows = existing.json()
+            if rows:
+                if rows[0]["garmin_login"] != garmin_login:
+                    raise SupabaseError("This app user is already bound to a different Garmin login")
+                return rows[0]["id"]
+            response = httpx.post(
+                f"{self.base}/rest/v1/garmin_accounts",
+                params={"on_conflict": "user_id"},
+                json={"user_id": user_id, "garmin_login": garmin_login},
+                headers=self._headers("", write=True), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not bind Garmin account") from exc
+        return response.json()[0]["id"]
+
+    def upsert_workouts(self, rows: list[dict[str, Any]]) -> None:
+        for start in range(0, len(rows), 100):
+            try:
+                response = httpx.post(
+                    f"{self.base}/rest/v1/workouts",
+                    params={"on_conflict": "garmin_account_id,garmin_activity_id"},
+                    json=rows[start:start + 100],
+                    headers=self._headers("", write=True), timeout=30,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise SupabaseError("Could not store workouts") from exc
+
+    def mark_synced(self, account_id: str) -> None:
+        from datetime import datetime, timezone
+
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/garmin_accounts",
+                params={"id": f"eq.{account_id}"},
+                json={"last_synced_at": datetime.now(timezone.utc).isoformat()},
+                headers=self._headers("", write=True), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not update sync status") from exc
