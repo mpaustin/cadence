@@ -2,8 +2,21 @@
 
 :root {
   font-family: "DM Sans", sans-serif;
-  color: #20251f;
-  background: #f7f8f5;
+  --canvas: #f4f0e7;
+  --surface: #fbf8f1;
+  --surface-muted: #f7f2e9;
+  --ink: #26251e;
+  --ink-secondary: #544e44;
+  --muted: #71695d;
+  --border: #e0d7c8;
+  --border-strong: #c7b8a2;
+  --accent: #8b4b2b;
+  --accent-hover: #6f3921;
+  --accent-soft: #f0e3d3;
+  --button: #302b24;
+  --button-hover: #4b4034;
+  color: var(--ink);
+  background: var(--canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -40,8 +53,8 @@ button:disabled {
   height: 34px;
   display: grid;
   place-items: center;
-  background: #d6f064;
-  color: #26331e;
+  background: var(--button);
+  color: var(--surface);
   border-radius: 9px;
   font-size: 21px;
   letter-spacing: -0.12em;
@@ -55,8 +68,8 @@ button:disabled {
 }
 .auth-panel {
   width: min(100%, 420px);
-  background: #fff;
-  border: 1px solid #e5e9e3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 36px;
 }
@@ -81,19 +94,20 @@ button:disabled {
   margin: 0 0 9px;
 }
 .auth-card input {
-  border: 1px solid #d9dfd6;
-  background: #fff;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
   border-radius: 9px;
   padding: 14px 15px;
   margin-bottom: 22px;
   outline: none;
 }
 .auth-card input:focus {
-  border-color: #829c48;
-  box-shadow: 0 0 0 3px #dcebbca8;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #8b4b2b26;
 }
 .primary-button {
-  background: #263c31;
+  background: var(--button);
   color: white;
   border: 0;
   border-radius: 9px;
@@ -105,11 +119,11 @@ button:disabled {
   align-items: center;
 }
 .primary-button:hover {
-  background: #375746;
+  background: var(--button-hover);
 }
 .auth-switch {
   font-size: 13px;
-  color: #7c847b;
+  color: var(--muted);
   text-align: center;
   margin-top: 26px;
 }
@@ -119,13 +133,13 @@ button:disabled {
   background: none;
   border: 0;
   padding: 0;
-  color: #3e662e;
+  color: var(--accent);
   font-weight: 800;
 }
 .form-message {
   font-size: 13px;
   line-height: 1.5;
-  color: #3f5f32;
+  color: var(--accent-hover);
   margin: 0 0 14px;
 }
 .app-shell {
@@ -135,8 +149,8 @@ button:disabled {
 }
 .topbar {
   height: 76px;
-  background: #fff;
-  border-bottom: 1px solid #e8ebe5;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -148,13 +162,13 @@ button:disabled {
   gap: 26px;
 }
 .user-email {
-  color: #727b71;
+  color: var(--muted);
   font-size: 13px;
 }
 .text-button {
   background: none;
   border: 0;
-  color: #344838;
+  color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 700;
 }
@@ -179,7 +193,7 @@ button:disabled {
   margin: 0;
 }
 .workout-count {
-  color: #7c877b;
+  color: var(--muted);
   font:
     500 0.45em "DM Sans",
     sans-serif;
@@ -190,11 +204,11 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 16px;
-  background: #fff;
-  border: 1px solid #e5e9e2;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 13px;
   padding: 20px 23px;
-  box-shadow: 0 5px 24px #26392208;
+  box-shadow: 0 5px 24px #302b2408;
   margin-bottom: 54px;
 }
 .connection-icon {
@@ -202,8 +216,8 @@ button:disabled {
   height: 40px;
   flex: none;
   border-radius: 10px;
-  background: #edf2df;
-  color: #68823d;
+  background: var(--accent-soft);
+  color: var(--accent);
   display: grid;
   place-items: center;
   font-size: 22px;
@@ -216,14 +230,14 @@ button:disabled {
 }
 .connection-banner p {
   font-size: 12px;
-  color: #80877f;
+  color: var(--muted);
   margin: 5px 0 0;
 }
 .status-pill {
   font-size: 11px;
   font-weight: 800;
-  background: #f4f1e6;
-  color: #947745;
+  background: var(--accent-soft);
+  color: var(--accent);
   border-radius: 99px;
   padding: 8px 12px;
 }
@@ -233,10 +247,10 @@ button:disabled {
 }
 .table-wrap {
   overflow-x: auto;
-  background: #fff;
-  border: 1px solid #e5e9e3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 13px;
-  box-shadow: 0 4px 20px #26392206;
+  box-shadow: 0 4px 20px #302b2408;
 }
 table {
   width: 100%;
@@ -245,11 +259,11 @@ table {
   text-align: left;
 }
 thead {
-  background: #f8faf6;
+  background: var(--surface-muted);
 }
 th {
   font-size: 11px;
-  color: #839080;
+  color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 800;
@@ -257,28 +271,28 @@ th {
 }
 td {
   padding: 19px 20px;
-  border-top: 1px solid #eef0eb;
+  border-top: 1px solid var(--border);
   font-size: 13px;
-  color: #5c675c;
+  color: var(--ink-secondary);
   white-space: nowrap;
 }
 tbody tr:hover {
-  background: #fbfcf9;
+  background: var(--surface-muted);
 }
 .workout-row {
   cursor: pointer;
 }
 .date-cell {
   font-weight: 700;
-  color: #364237;
+  color: var(--ink);
 }
 .name-cell {
   font-weight: 700;
-  color: #252d25;
+  color: var(--ink);
 }
 .type-tag {
-  background: #edf3e4;
-  color: #557144;
+  background: var(--accent-soft);
+  color: var(--accent);
   padding: 6px 9px;
   border-radius: 6px;
   font-size: 11px;
@@ -287,18 +301,18 @@ tbody tr:hover {
 .empty-state {
   text-align: center;
   padding: 67px 20px;
-  color: #7b877a;
+  color: var(--muted);
 }
 .empty-state > * {
   display: block;
 }
 .empty-icon {
   font-size: 37px;
-  color: #9ab56e;
+  color: var(--accent);
   margin-bottom: 11px;
 }
 .empty-state strong {
-  color: #354436;
+  color: var(--ink);
   font-size: 16px;
   margin-bottom: 6px;
 }
@@ -309,7 +323,7 @@ tbody tr:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: #7c877b;
+  color: var(--muted);
   font-size: 12px;
   padding: 18px 4px;
 }
@@ -318,14 +332,14 @@ tbody tr:hover {
   gap: 10px;
 }
 .pagination button {
-  background: #fff;
-  border: 1px solid #dce3d8;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 8px 12px;
-  color: #47673b;
+  color: var(--accent);
 }
 .error-box {
-  background: #fff2ec;
+  background: #fbede5;
   border: 1px solid #f2d4c7;
   color: #9b4b31;
   border-radius: 9px;
@@ -347,13 +361,13 @@ tbody tr:hover {
 }
 .setup-screen p {
   line-height: 1.7;
-  color: #647065;
+  color: var(--muted);
 }
 .loading {
   display: grid;
   place-items: center;
   min-height: 100vh;
-  color: #647065;
+  color: var(--muted);
 }
 @media (max-width: 850px) {
   .auth-panel {
@@ -383,7 +397,7 @@ tbody tr:hover {
 }
 .workout-link:hover,
 .workout-link:focus-visible {
-  color: #3e662e;
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -393,7 +407,7 @@ tbody tr:hover {
 .back-link {
   display: inline-block;
   margin-bottom: 30px;
-  color: #4d6846;
+  color: var(--accent);
   font-size: 13px;
   font-weight: 700;
   text-decoration: none;
@@ -416,7 +430,7 @@ tbody tr:hover {
   margin: 0 0 8px;
 }
 .detail-heading p {
-  color: #7a8478;
+  color: var(--muted);
   font-size: 13px;
   margin: 0;
 }
@@ -434,16 +448,16 @@ tbody tr:hover {
   gap: 11px;
   min-height: 104px;
   padding: 20px 22px;
-  background: #fff;
-  border: 1px solid #e5e9e3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 .stat-card span {
-  color: #788477;
+  color: var(--muted);
   font-size: 12px;
 }
 .stat-card strong {
-  color: #263427;
+  color: var(--ink);
   font:
     800 25px/1.1 Manrope,
     sans-serif;
@@ -462,27 +476,28 @@ tbody tr:hover {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  border: 1px solid #dfe5dc;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: #fff;
-  color: #4f5f4d;
+  background: var(--surface);
+  color: var(--ink-secondary);
   padding: 10px 13px;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 .metric-option:has(input:checked) {
-  border-color: #a8bca2;
-  background: #f8fbf5;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .metric-option:focus-within {
-  outline: 2px solid #77976b;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .metric-option input {
   margin: 0;
   width: 15px;
   height: 15px;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .metric-swatch {
@@ -494,8 +509,8 @@ tbody tr:hover {
 }
 .chart-shell {
   overflow-x: auto;
-  background: #fff;
-  border: 1px solid #e5e9e3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 13px;
   padding: 22px 24px 16px;
 }
@@ -506,12 +521,12 @@ tbody tr:hover {
   gap: 24px;
   min-width: 650px;
   margin-bottom: 14px;
-  color: #7a8678;
+  color: var(--muted);
   font-size: 12px;
 }
 .chart-head strong {
   min-width: 54px;
-  color: #354436;
+  color: var(--ink);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -527,12 +542,12 @@ tbody tr:hover {
   flex: 0 0 230px;
   align-items: center;
   gap: 7px;
-  color: #6d796b;
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
 .chart-readout strong {
-  color: #303f30;
+  color: var(--ink);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: left;
@@ -544,22 +559,22 @@ tbody tr:hover {
   touch-action: pan-y;
 }
 .chart-grid {
-  stroke: #e8ede7;
+  stroke: var(--border);
   stroke-width: 1;
 }
 .chart-tick {
-  fill: #8a9688;
+  fill: var(--muted);
   font:
     12px "DM Sans",
     sans-serif;
 }
 .chart-crosshair {
-  stroke: #aeb9ad;
+  stroke: var(--border-strong);
   stroke-width: 1;
   stroke-dasharray: 4 4;
 }
 .detail-state {
-  color: #778276;
+  color: var(--muted);
   font-size: 14px;
   margin: 32px 0;
 }
