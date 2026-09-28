@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
-import { estimatePowerSamples } from "./powerEstimate";
+import { estimateRoadPowerSamples } from "./roadPowerEstimate";
+import PowerSettingsModal, { type PowerProfile } from "./PowerSettingsModal";
 
 type MetricKey =
   | "hr"
@@ -34,6 +35,7 @@ type Detail = {
   workout: Workout;
   samples: Sample[];
   ftp: { effective_date: string; ftp_watts: number } | null;
+  power_profile: PowerProfile | null;
 };
 type Metric = {
   key: MetricKey;
@@ -416,6 +418,7 @@ export default function WorkoutDetail({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedKeys, setSelectedKeys] = useState<MetricKey[]>(["hr"]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -444,12 +447,19 @@ export default function WorkoutDetail({
   const workout = detail?.workout;
   const samples = detail?.samples ?? [];
   const ftp = detail?.ftp ?? null;
+  const profile = detail?.power_profile ?? null;
+  const canEstimate =
+    workout?.avg_power_w == null &&
+    !samples.some((sample) => sample.power != null) &&
+    samples.some(
+      (sample) => sample.speed_mps != null && sample.grade_pct != null,
+    );
   const chartSamples = useMemo(
     () =>
-      ftp && workout?.avg_power_w == null
-        ? estimatePowerSamples(samples, ftp.ftp_watts)
+      profile && canEstimate
+        ? estimateRoadPowerSamples(samples, profile)
         : samples,
-    [samples, ftp, workout?.avg_power_w],
+    [samples, profile, canEstimate],
   );
   const availableMetrics = METRICS.filter((metric) =>
     hasMetric(chartSamples, metric),
@@ -618,6 +628,17 @@ export default function WorkoutDetail({
                         {metric.label}
                       </label>
                     ))}
+                    {canEstimate && (
+                      <button
+                        className="estimate-settings"
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                      >
+                        {profile
+                          ? "Estimate settings"
+                          : "Add weights for power estimate"}
+                      </button>
+                    )}
                   </div>
                   {selectedMetrics.length ? (
                     <MetricChart
@@ -629,11 +650,13 @@ export default function WorkoutDetail({
                       Select a metric to view the chart.
                     </p>
                   )}
-                  {selectedKeys.includes("estimated_power_w") && ftp && (
+                  {selectedKeys.includes("estimated_power_w") && profile && (
                     <p className="estimate-note">
-                      Estimated from heart rate and the {ftp.ftp_watts} W FTP
-                      effective for this ride. Treat the curve as an approximate
-                      trend.
+                      Road-load estimate from speed and grade using{" "}
+                      {Math.round(profile.rider_weight_kg * 2.20462)} lb rider
+                      and {Math.round(profile.bike_weight_kg * 2.20462)} lb
+                      bike. Assumes still air, solo riding, and road tires.{" "}
+                      {ftp ? `Ride FTP: ${ftp.ftp_watts} W.` : ""}
                     </p>
                   )}
                 </>
@@ -646,6 +669,18 @@ export default function WorkoutDetail({
           </>
         )}
       </main>
+      {settingsOpen && (
+        <PowerSettingsModal
+          session={session}
+          profile={profile}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={(saved) =>
+            setDetail((current) =>
+              current ? { ...current, power_profile: saved } : current,
+            )
+          }
+        />
+      )}
     </div>
   );
 }

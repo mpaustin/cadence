@@ -41,6 +41,31 @@ class FtpRecordInput(BaseModel):
     ftp_watts: int = Field(ge=1, le=2000)
 
 
+class PowerProfileInput(BaseModel):
+    rider_weight_kg: float = Field(ge=20, le=300)
+    bike_weight_kg: float = Field(ge=3, le=80)
+
+
+@app.get("/api/power-profile")
+def power_profile(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict | None:
+    token, user_id = auth
+    try:
+        return SupabaseGateway(get_settings()).power_profile(token, user_id)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/power-profile")
+def save_power_profile(profile: PowerProfileInput, auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        return SupabaseGateway(get_settings()).upsert_power_profile(
+            token, user_id, profile.rider_weight_kg, profile.bike_weight_kg
+        )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/ftp")
 def ftp_records(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
     token, user_id = auth

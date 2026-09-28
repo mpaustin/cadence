@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -103,6 +103,38 @@ class SupabaseGateway:
             raise SupabaseError("Could not save FTP record") from exc
         return response.json()[0]
 
+    def power_profile(self, token: str, user_id: str) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/power_estimation_profiles",
+                params={"select": "rider_weight_kg,bike_weight_kg,updated_at",
+                        "user_id": f"eq.{user_id}", "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load power estimate settings") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def upsert_power_profile(self, token: str, user_id: str,
+                             rider_weight_kg: float, bike_weight_kg: float) -> dict[str, Any]:
+        headers = self._headers(token)
+        headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/power_estimation_profiles",
+                params={"on_conflict": "user_id"},
+                json={"user_id": user_id, "rider_weight_kg": rider_weight_kg,
+                      "bike_weight_kg": bike_weight_kg,
+                      "updated_at": datetime.now(timezone.utc).isoformat()},
+                headers=headers, timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not save power estimate settings") from exc
+        return response.json()[0]
+
     def workout_detail(self, token: str, user_id: str, workout_id: str) -> dict[str, Any] | None:
         try:
             workout_response = httpx.get(
@@ -130,7 +162,9 @@ class SupabaseGateway:
         workout = workouts[0]
         local_date = workout_local_date(workout["started_at"], self.settings.garmin_timezone)
         ftp = self.ftp_record_on(token, user_id, local_date)
-        return {"workout": workout, "samples": streams[0]["samples"] if streams else [], "ftp": ftp}
+        profile = self.power_profile(token, user_id)
+        return {"workout": workout, "samples": streams[0]["samples"] if streams else [],
+                "ftp": ftp, "power_profile": profile}
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
