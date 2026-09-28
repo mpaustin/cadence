@@ -5,6 +5,11 @@ import { api } from "./api";
 import { formatMovingTime } from "./format";
 import WorkoutDetail from "./WorkoutDetail";
 import FtpModal, { type FtpRecord } from "./FtpModal";
+import {
+  averageEstimatedPower,
+  estimateRoadPowerSamples,
+  type RoadPowerSettings,
+} from "./roadPowerEstimate";
 
 type Workout = {
   id: string;
@@ -26,6 +31,12 @@ type WorkoutResponse = {
 type ConnectionResponse = {
   connected: boolean;
   account: { garmin_login: string; last_synced_at: string | null } | null;
+};
+type PowerStream = {
+  t: number;
+  speed_mps?: number;
+  grade_pct?: number;
+  power?: number;
 };
 
 const miles = (value: number | null) =>
@@ -144,6 +155,11 @@ function Dashboard({
   const [ftpRecords, setFtpRecords] = useState<FtpRecord[]>([]);
   const [ftpError, setFtpError] = useState("");
   const [ftpModalOpen, setFtpModalOpen] = useState(false);
+  const [estimatedPower, setEstimatedPower] = useState<
+    Record<string, number | null>
+  >({});
+  const [estimatingPower, setEstimatingPower] = useState(true);
+  const [powerError, setPowerError] = useState(false);
 
   const loadFtp = useCallback(async () => {
     try {
@@ -192,6 +208,75 @@ function Dashboard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const listedWorkouts = workouts;
+    if (!listedWorkouts) {
+      setEstimatedPower({});
+      setEstimatingPower(false);
+      setPowerError(false);
+      return;
+    }
+    let cancelled = false;
+    setEstimatedPower({});
+    setEstimatingPower(true);
+    setPowerError(false);
+    const candidates = listedWorkouts.items.filter(
+      (workout) => workout.avg_power_w == null,
+    );
+
+    async function estimateListedWorkouts() {
+      try {
+        const profile = await api<RoadPowerSettings | null>(
+          "/api/power-profile",
+          session.access_token,
+        );
+        if (!profile) return;
+        const settings = profile;
+        let next = 0;
+        async function worker() {
+          while (!cancelled && next < candidates.length) {
+            const workout = candidates[next++];
+            try {
+              const detail = await api<{ samples: PowerStream[] }>(
+                `/api/workouts/${workout.id}`,
+                session.access_token,
+              );
+              const average = averageEstimatedPower(
+                estimateRoadPowerSamples(detail.samples, settings),
+              );
+              if (!cancelled)
+                setEstimatedPower((current) => ({
+                  ...current,
+                  [workout.id]: average,
+                }));
+            } catch {
+              if (!cancelled) {
+                setPowerError(true);
+                setEstimatedPower((current) => ({
+                  ...current,
+                  [workout.id]: null,
+                }));
+              }
+            }
+          }
+        }
+        await Promise.all(
+          Array.from({ length: Math.min(4, candidates.length) }, () =>
+            worker(),
+          ),
+        );
+      } catch {
+        if (!cancelled) setPowerError(true);
+      } finally {
+        if (!cancelled) setEstimatingPower(false);
+      }
+    }
+    void estimateListedWorkouts();
+    return () => {
+      cancelled = true;
+    };
+  }, [workouts, session.access_token]);
   const total = workouts?.total ?? 0;
   const currentFtp = ftpRecords.find(
     (record) =>
@@ -258,6 +343,12 @@ function Dashboard({
           {error && (
             <p className="error-box" role="alert">
               {error} <button onClick={() => void load()}>Retry</button>
+            </p>
+          )}
+          {powerError && (
+            <p className="error-box" role="alert">
+              Could not calculate estimated power for some workouts.{" "}
+              <button onClick={() => void load()}>Retry</button>
             </p>
           )}
           <div className="table-wrap">
@@ -344,9 +435,13 @@ function Dashboard({
                           : `${workout.avg_heart_rate_bpm} bpm`}
                       </td>
                       <td>
-                        {workout.avg_power_w == null
-                          ? "—"
-                          : `${workout.avg_power_w} W`}
+                        {workout.avg_power_w != null
+                          ? `${workout.avg_power_w} W`
+                          : estimatedPower[workout.id] != null
+                            ? `${estimatedPower[workout.id]} W (est)`
+                            : estimatingPower
+                              ? "…"
+                              : "—"}
                       </td>
                     </tr>
                   ))}
