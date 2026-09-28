@@ -468,7 +468,7 @@ tbody tr:hover {
 }
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 .stat-card {
@@ -607,7 +607,7 @@ tbody tr:hover {
   font-size: 14px;
   margin: 32px 0;
 }
-@media (max-width: 700px) {
+@media (max-width: 750px) {
   .detail-main {
     width: calc(100% - 36px);
   }

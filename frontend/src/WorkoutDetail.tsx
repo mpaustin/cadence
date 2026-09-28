@@ -432,6 +432,11 @@ export default function WorkoutDetail({
   const selectedMetrics = availableMetrics.filter((metric) =>
     selectedKeys.includes(metric.key),
   );
+  const maxGrade = samples.reduce<number | null>((max, sample) => {
+    const grade = sample.grade_pct;
+    if (grade == null || !Number.isFinite(grade)) return max;
+    return max == null ? grade : Math.max(max, grade);
+  }, null);
   const stats = workout
     ? [
         workout.distance_m != null && {
@@ -445,6 +450,10 @@ export default function WorkoutDetail({
         workout.elevation_gain_m != null && {
           label: "Elevation gain",
           value: `${Math.round(workout.elevation_gain_m * 3.28084).toLocaleString()} ft`,
+        },
+        {
+          label: "Max grade",
+          value: maxGrade == null ? "—" : `${formatted(maxGrade, 1)}%`,
         },
         workout.avg_speed_mps != null && {
           label: "Avg speed",
