@@ -136,11 +136,13 @@ function Dashboard({
 }) {
   const [page, setPage] = useState(1);
   const [workouts, setWorkouts] = useState<WorkoutResponse | null>(null);
+  const [loadingWorkouts, setLoadingWorkouts] = useState(true);
   const [connection, setConnection] = useState<ConnectionResponse | null>(null);
   const [userId, setUserId] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    setLoadingWorkouts(true);
     try {
       const [list, linked, me] = await Promise.all([
         api<WorkoutResponse>(
@@ -155,9 +157,12 @@ function Dashboard({
       setUserId(me.user_id);
       setError("");
     } catch (cause) {
+      setWorkouts(null);
       setError(
         cause instanceof Error ? cause.message : "Could not load workouts.",
       );
+    } finally {
+      setLoadingWorkouts(false);
     }
   }, [page, session.access_token]);
 
@@ -184,7 +189,9 @@ function Dashboard({
         <div className="page-heading">
           <h1>
             Workouts{" "}
-            <span className="workout-count">({total.toLocaleString()})</span>
+            {workouts && (
+              <span className="workout-count">({total.toLocaleString()})</span>
+            )}
           </h1>
         </div>
         {connection?.connected === false && (
@@ -226,69 +233,82 @@ function Dashboard({
                 </tr>
               </thead>
               <tbody>
-                {workouts?.items.map((workout) => (
-                  <tr
-                    key={workout.id}
-                    className="workout-row"
-                    onClick={(event) => {
-                      if (
-                        event.defaultPrevented ||
-                        event.button !== 0 ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey
-                      )
-                        return;
-                      onOpenWorkout(workout.id);
-                    }}
-                  >
-                    <td className="date-cell">
-                      {new Intl.DateTimeFormat("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      }).format(new Date(workout.started_at))}
-                    </td>
-                    <td className="name-cell">
-                      <a
-                        className="workout-link"
-                        href={`/workouts/${workout.id}`}
-                        onClick={(event) => {
-                          if (
-                            event.button !== 0 ||
-                            event.metaKey ||
-                            event.ctrlKey ||
-                            event.shiftKey ||
-                            event.altKey
-                          )
-                            return;
-                          event.preventDefault();
-                          onOpenWorkout(workout.id);
-                        }}
-                      >
-                        {workout.name}
-                      </a>
-                    </td>
-                    <td>
-                      <span className="type-tag">{workout.activity_type}</span>
-                    </td>
-                    <td>{miles(workout.distance_m)}</td>
-                    <td>{formatMovingTime(workout.moving_time_s)}</td>
-                    <td>{feet(workout.elevation_gain_m)}</td>
-                    <td>
-                      {workout.avg_heart_rate_bpm == null
-                        ? "—"
-                        : `${workout.avg_heart_rate_bpm} bpm`}
-                    </td>
-                    <td>
-                      {workout.avg_power_w == null
-                        ? "—"
-                        : `${workout.avg_power_w} W`}
+                {loadingWorkouts && (
+                  <tr>
+                    <td colSpan={8} className="loading-cell">
+                      <span className="workout-loading" role="status">
+                        <span className="loading-spinner" aria-hidden="true" />
+                        Loading workouts…
+                      </span>
                     </td>
                   </tr>
-                ))}
-                {workouts?.items.length === 0 && (
+                )}
+                {!loadingWorkouts &&
+                  workouts?.items.map((workout) => (
+                    <tr
+                      key={workout.id}
+                      className="workout-row"
+                      onClick={(event) => {
+                        if (
+                          event.defaultPrevented ||
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        onOpenWorkout(workout.id);
+                      }}
+                    >
+                      <td className="date-cell">
+                        {new Intl.DateTimeFormat("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        }).format(new Date(workout.started_at))}
+                      </td>
+                      <td className="name-cell">
+                        <a
+                          className="workout-link"
+                          href={`/workouts/${workout.id}`}
+                          onClick={(event) => {
+                            if (
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            )
+                              return;
+                            event.preventDefault();
+                            onOpenWorkout(workout.id);
+                          }}
+                        >
+                          {workout.name}
+                        </a>
+                      </td>
+                      <td>
+                        <span className="type-tag">
+                          {workout.activity_type}
+                        </span>
+                      </td>
+                      <td>{miles(workout.distance_m)}</td>
+                      <td>{formatMovingTime(workout.moving_time_s)}</td>
+                      <td>{feet(workout.elevation_gain_m)}</td>
+                      <td>
+                        {workout.avg_heart_rate_bpm == null
+                          ? "—"
+                          : `${workout.avg_heart_rate_bpm} bpm`}
+                      </td>
+                      <td>
+                        {workout.avg_power_w == null
+                          ? "—"
+                          : `${workout.avg_power_w} W`}
+                      </td>
+                    </tr>
+                  ))}
+                {!loadingWorkouts && workouts?.items.length === 0 && (
                   <tr>
                     <td colSpan={8} className="empty-state">
                       <span className="empty-icon">↝</span>
@@ -309,11 +329,14 @@ function Dashboard({
                 Page {page} of {Math.ceil(total / 50)}
               </span>
               <div>
-                <button disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                <button
+                  disabled={loadingWorkouts || page <= 1}
+                  onClick={() => setPage(page - 1)}
+                >
                   ← Previous
                 </button>
                 <button
-                  disabled={page * 50 >= total}
+                  disabled={loadingWorkouts || page * 50 >= total}
                   onClick={() => setPage(page + 1)}
                 >
                   Next →
