@@ -43,6 +43,8 @@ const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
 const feet = (value: number | null) =>
   value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
+const signupsEnabled = import.meta.env.VITE_SIGNUPS_ENABLED === "true";
+
 function AuthScreen() {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -56,7 +58,7 @@ function AuthScreen() {
     setBusy(true);
     setMessage("");
     try {
-      if (signup) {
+      if (signup && signupsEnabled) {
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -120,17 +122,19 @@ function AuthScreen() {
               <span aria-hidden>→</span>
             </button>
           </form>
-          <p className="auth-switch">
-            {signup ? "Already have an account?" : "New here?"}{" "}
-            <button
-              onClick={() => {
-                setSignup(!signup);
-                setMessage("");
-              }}
-            >
-              {signup ? "Sign in" : "Create an account"}
-            </button>
-          </p>
+          {signupsEnabled && (
+            <p className="auth-switch">
+              {signup ? "Already have an account?" : "New here?"}{" "}
+              <button
+                onClick={() => {
+                  setSignup(!signup);
+                  setMessage("");
+                }}
+              >
+                {signup ? "Sign in" : "Create an account"}
+              </button>
+            </p>
+          )}
         </div>
       </section>
     </main>

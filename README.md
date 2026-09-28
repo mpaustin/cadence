@@ -38,11 +38,15 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The frontend's Vite proxy forwards `/api` to FastAPI on port 8000. The Supabase migration and local environment files are already set up for the new project; `backend/.env` holds server keys and `frontend/.env.local` holds only public values. Never copy the service role key into the frontend.
+Open http://localhost:5173. The frontend's Vite proxy forwards `/api` to FastAPI on port 8000. The Supabase migration and local environment files are already set up for the new project; `backend/.env` holds server keys and the root `.env` holds only public frontend values and the signup flag. Copy `.env.example` to `.env` when setting up another checkout. Never copy the service role key into the root `.env`.
+
+## Signups
+
+`VITE_SIGNUPS_ENABLED=false` in the root `.env` hides account creation in the app and sets `auth.enable_signup` in `supabase/config.toml`. Supabase also rejects direct signup requests when this setting is disabled. To change it, update that one env var, run `supabase config push` from the repository root to apply it to the linked project, and restart the Vite dev server (or rebuild the frontend). Existing users can still sign in. Keep this flag set to `false` while the app is private.
 
 ## Connect GarminDB
 
-1. Create your account in the app and confirm the email. Copy the **account ID** from the Garmin status card.
+1. Sign in with the existing Supabase account. Copy the **account ID** from the Garmin status card.
 2. Put that UUID in `GARMIN_OWNER_USER_ID` in `backend/.env`.
 3. Install GarminDB into the backend environment: `.venv/bin/pip install -e '.[garmin]'`.
 4. Copy [GarminDB's sample config](https://github.com/tcgoetz/GarminDB/blob/master/garmindb/GarminConnectConfig.json.example) to `~/.GarminDb/GarminConnectConfig.json`, fill in your Garmin login locally, and set its `settings.metric` value accurately. Keep that file private. Set `GARMIN_TIMEZONE` in `backend/.env` to the timezone your GarminDB activity times use.

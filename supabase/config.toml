@@ -3,6 +3,7 @@ project_id = "cycling-assistant"
 [auth]
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173", "http://127.0.0.1:5173"]
+enable_signup = "env(VITE_SIGNUPS_ENABLED)"
 
 [auth.email]
 enable_confirmations = true
