@@ -10,6 +10,21 @@ export type RoadPowerSettings = {
   bike_weight_kg: number;
 };
 
+export function averageEstimatedPower(
+  samples: { estimated_power_w?: number }[],
+): number | null {
+  let total = 0;
+  let count = 0;
+  for (const sample of samples) {
+    const watts = sample.estimated_power_w;
+    if (watts != null && Number.isFinite(watts)) {
+      total += watts;
+      count++;
+    }
+  }
+  return count ? Math.round(total / count) : null;
+}
+
 const GRAVITY = 9.80665;
 const AIR_DENSITY = 1.2;
 const DRAG_AREA = 0.32;

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { estimateRoadPowerSamples } from "../src/roadPowerEstimate.ts";
+import {
+  averageEstimatedPower,
+  estimateRoadPowerSamples,
+} from "../src/roadPowerEstimate.ts";
 
 const weights = { rider_weight_kg: 93, bike_weight_kg: 11.8 };
 
@@ -41,4 +44,17 @@ test("does not invent moving power without grade", () => {
     estimateRoadPowerSamples(samples, weights)[0].estimated_power_w,
     undefined,
   );
+});
+
+test("averages available curve samples including zero-watt coasting", () => {
+  assert.equal(
+    averageEstimatedPower([
+      { estimated_power_w: 0 },
+      { estimated_power_w: 150 },
+      { estimated_power_w: 300 },
+      {},
+    ]),
+    150,
+  );
+  assert.equal(averageEstimatedPower([{}, {}]), null);
 });

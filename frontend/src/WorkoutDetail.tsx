@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
-import { estimateRoadPowerSamples } from "./roadPowerEstimate";
+import {
+  averageEstimatedPower,
+  estimateRoadPowerSamples,
+} from "./roadPowerEstimate";
 import PowerSettingsModal, { type PowerProfile } from "./PowerSettingsModal";
 
 type MetricKey =
@@ -461,6 +464,9 @@ export default function WorkoutDetail({
         : samples,
     [samples, profile, canEstimate],
   );
+  const estimatedAvgPower = canEstimate
+    ? averageEstimatedPower(chartSamples)
+    : null;
   const availableMetrics = METRICS.filter((metric) =>
     hasMetric(chartSamples, metric),
   );
@@ -505,6 +511,10 @@ export default function WorkoutDetail({
         workout.avg_power_w != null && {
           label: "Avg power",
           value: `${workout.avg_power_w} W`,
+        },
+        estimatedAvgPower != null && {
+          label: "Est. avg power",
+          value: `${estimatedAvgPower} W`,
         },
         workout.avg_cadence_rpm != null && {
           label: "Avg cadence",
@@ -591,7 +601,10 @@ export default function WorkoutDetail({
               </div>
               <span className="type-tag">{workout.activity_type}</span>
             </div>
-            <section className="stat-grid" aria-label="Workout statistics">
+            <section
+              className={`stat-grid${stats.length === 9 ? " stat-grid-nine" : ""}`}
+              aria-label="Workout statistics"
+            >
               {stats.map((stat) => (
                 <div className="stat-card" key={stat.label}>
                   <span>{stat.label}</span>

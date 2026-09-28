@@ -57,6 +57,8 @@ Use the **FTP** button on the workout list to save an FTP value with its effecti
 
 For rides without recorded power, the detail page offers an **Estimated power** chart option when speed and grade are available and the user has entered rider and bike weights under **Estimate settings**. The estimate uses a road-load model: gravity on the grade, rolling resistance, still-air aerodynamic drag, and acceleration, adjusted for drivetrain loss. It smooths speed and calculated watts to reduce short GPS spikes. The current weights are applied to all rides; the app does not yet store dated weight changes. Wind, drafting, road surface, braking, and imperfect elevation data can still cause substantial error, so these are approximate values rather than power-meter readings. FTP is displayed as a reference for a ride but does not determine the estimated curve. Estimated samples are calculated for display and are not written to the workout's recorded power stream. A ride with any recorded power uses only its measured power samples.
 
+The **Est. avg power** workout tile averages the available estimated power samples shown by the curve, including zero-watt samples. It is omitted when the ride has measured power or no usable estimated samples.
+
 ## Verify
 
 ```bash

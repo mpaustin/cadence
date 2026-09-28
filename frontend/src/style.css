@@ -613,6 +613,15 @@ tbody tr:hover {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
+.stat-grid-nine {
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+}
+.stat-grid-nine .stat-card {
+  grid-column: span 5;
+}
+.stat-grid-nine .stat-card:nth-child(n + 5) {
+  grid-column: span 4;
+}
 .stat-card {
   display: flex;
   flex-direction: column;
@@ -778,6 +787,10 @@ tbody tr:hover {
   }
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat-grid-nine .stat-card,
+  .stat-grid-nine .stat-card:nth-child(n + 5) {
+    grid-column: auto;
   }
   .stat-card {
     padding: 17px;
