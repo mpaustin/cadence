@@ -452,29 +452,45 @@ tbody tr:hover {
 .metric-section {
   margin-top: 36px;
 }
-.metric-tabs {
+.metric-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
   padding-bottom: 15px;
 }
-.metric-tabs button {
-  flex: none;
+.metric-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   border: 1px solid #dfe5dc;
   border-radius: 8px;
   background: #fff;
-  color: #637161;
-  padding: 10px 14px;
+  color: #4f5f4d;
+  padding: 10px 13px;
   font-size: 13px;
   font-weight: 700;
+  cursor: pointer;
 }
-.metric-tabs button:hover {
-  border-color: #9eb98e;
+.metric-option:has(input:checked) {
+  border-color: #a8bca2;
+  background: #f8fbf5;
 }
-.metric-tabs button.active {
-  background: #2b4233;
-  border-color: #2b4233;
-  color: #fff;
+.metric-option:focus-within {
+  outline: 2px solid #77976b;
+  outline-offset: 2px;
+}
+.metric-option input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+.metric-swatch {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 .chart-shell {
   overflow-x: auto;
@@ -489,13 +505,32 @@ tbody tr:hover {
   justify-content: space-between;
   gap: 12px;
   min-width: 650px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  color: #7a8678;
+  font-size: 12px;
 }
 .chart-head strong {
-  font-size: 15px;
+  color: #354436;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-.chart-head span {
-  color: #677467;
+.chart-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  min-width: 650px;
+  margin-bottom: 14px;
+}
+.chart-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #6d796b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chart-readout strong {
+  color: #303f30;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }

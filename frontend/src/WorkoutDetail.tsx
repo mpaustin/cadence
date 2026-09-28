@@ -99,125 +99,182 @@ function formatted(value: number, decimals: number) {
   });
 }
 
+function hasMetric(samples: Sample[], metric: Metric) {
+  return samples.some(
+    (sample) =>
+      Number.isFinite(sample.t) &&
+      sample[metric.key] != null &&
+      Number.isFinite(sample[metric.key]),
+  );
+}
+
 type ChartPoint = { t: number; value: number; x: number; y: number };
+type ChartSeries = {
+  metric: Metric;
+  points: ChartPoint[];
+  path: string;
+  min: number;
+  max: number;
+};
 const WIDTH = 1000;
 const HEIGHT = 320;
-const LEFT = 58;
+const LEFT = 24;
 const RIGHT = 18;
 const TOP = 20;
 const BOTTOM = 42;
 
+function nearestPoint(points: ChartPoint[], time: number): ChartPoint | null {
+  let lo = 0;
+  let hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid].t < time) lo = mid + 1;
+    else hi = mid;
+  }
+  const next = points[Math.min(lo, points.length - 1)];
+  const previous = points[Math.max(0, lo - 1)];
+  const closest =
+    Math.abs(next.t - time) < Math.abs(previous.t - time) ? next : previous;
+  return Math.abs(closest.t - time) <= 30 ? closest : null;
+}
+
 function MetricChart({
   samples,
-  metric,
+  metrics,
 }: {
   samples: Sample[];
-  metric: Metric;
+  metrics: Metric[];
 }) {
-  const [hovered, setHovered] = useState<ChartPoint | null>(null);
+  const [hoveredTime, setHoveredTime] = useState<number | null>(null);
   const chart = useMemo(() => {
-    const raw = samples
-      .filter(
-        (sample) =>
-          sample[metric.key] != null && Number.isFinite(sample[metric.key]),
-      )
-      .map((sample) => ({
-        t: sample.t,
-        value: metric.display(sample[metric.key]!),
-      }))
-      .sort((a, b) => a.t - b.t);
-    const lastTime = Math.max(1, samples.at(-1)?.t ?? 1, raw.at(-1)?.t ?? 1);
-    let smallest = Number.POSITIVE_INFINITY;
-    let largest = Number.NEGATIVE_INFINITY;
-    for (const point of raw) {
-      smallest = Math.min(smallest, point.value);
-      largest = Math.max(largest, point.value);
-    }
-    const padding = Math.max(1, (largest - smallest) * 0.08);
-    const low =
-      metric.key === "temperature_c" || metric.key === "altitude_m"
-        ? smallest - padding
-        : Math.max(0, smallest - padding);
-    const high = largest + padding;
+    const times = samples
+      .map((sample) => sample.t)
+      .filter((time) => Number.isFinite(time) && time >= 0)
+      .sort((a, b) => a - b);
+    const lastTime = Math.max(1, times.at(-1) ?? 1);
     const plotWidth = WIDTH - LEFT - RIGHT;
     const plotHeight = HEIGHT - TOP - BOTTOM;
-    const points = raw.map((point) => ({
-      ...point,
-      x: LEFT + (point.t / lastTime) * plotWidth,
-      y: TOP + ((high - point.value) / (high - low)) * plotHeight,
-    }));
-    let previous: ChartPoint | null = null;
-    const path = points
-      .map((point) => {
-        const command = previous && point.t - previous.t <= 30 ? "L" : "M";
-        previous = point;
-        return `${command}${point.x.toFixed(1)},${point.y.toFixed(1)}`;
-      })
-      .join(" ");
-    return { points, path, low, high, lastTime, plotWidth, plotHeight };
-  }, [samples, metric]);
+    const series: ChartSeries[] = metrics.map((metric) => {
+      const raw = samples
+        .filter(
+          (sample) =>
+            Number.isFinite(sample.t) &&
+            sample[metric.key] != null &&
+            Number.isFinite(sample[metric.key]),
+        )
+        .map((sample) => ({
+          t: sample.t,
+          value: metric.display(sample[metric.key]!),
+        }))
+        .sort((a, b) => a.t - b.t);
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const point of raw) {
+        min = Math.min(min, point.value);
+        max = Math.max(max, point.value);
+      }
+      const padding = Math.max(1, (max - min) * 0.08);
+      const low =
+        metric.key === "temperature_c" || metric.key === "altitude_m"
+          ? min - padding
+          : Math.max(0, min - padding);
+      const high = max + padding;
+      const points = raw.map((point) => ({
+        ...point,
+        x: LEFT + (point.t / lastTime) * plotWidth,
+        y: TOP + ((high - point.value) / (high - low)) * plotHeight,
+      }));
+      let previous: ChartPoint | null = null;
+      const path = points
+        .map((point) => {
+          const command = previous && point.t - previous.t <= 30 ? "L" : "M";
+          previous = point;
+          return `${command}${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+        })
+        .join(" ");
+      return { metric, points, path, min, max };
+    });
+    return { times, lastTime, plotWidth, plotHeight, series };
+  }, [samples, metrics]);
 
   function trackPointer(event: React.PointerEvent<SVGSVGElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * WIDTH;
-    const t = Math.max(
+    const time = Math.max(
       0,
       Math.min(chart.lastTime, ((x - LEFT) / chart.plotWidth) * chart.lastTime),
     );
-    const points = chart.points;
+    const times = chart.times;
     let lo = 0;
-    let hi = points.length;
+    let hi = times.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (points[mid].t < t) lo = mid + 1;
+      if (times[mid] < time) lo = mid + 1;
       else hi = mid;
     }
-    const next = points[Math.min(lo, points.length - 1)];
-    const previous = points[Math.max(0, lo - 1)];
-    setHovered(
-      Math.abs(next.t - t) < Math.abs(previous.t - t) ? next : previous,
+    const next = times[Math.min(lo, times.length - 1)];
+    const previous = times[Math.max(0, lo - 1)];
+    setHoveredTime(
+      Math.abs(next - time) < Math.abs(previous - time) ? next : previous,
     );
   }
+
+  const hoverX =
+    hoveredTime == null
+      ? null
+      : LEFT + (hoveredTime / chart.lastTime) * chart.plotWidth;
 
   return (
     <div className="chart-shell">
       <div className="chart-head">
-        <strong>{metric.label}</strong>
-        <span>
-          {hovered
-            ? `${formatted(hovered.value, metric.decimals)} ${metric.unit} · ${chartTime(hovered.t)}`
-            : metric.unit}
-        </span>
+        <span>Independent scales</span>
+        <strong>{hoveredTime == null ? "" : chartTime(hoveredTime)}</strong>
+      </div>
+      <div className="chart-readouts">
+        {chart.series.map((series) => {
+          const point =
+            hoveredTime == null
+              ? null
+              : nearestPoint(series.points, hoveredTime);
+          const value =
+            hoveredTime == null
+              ? `${formatted(series.min, series.metric.decimals)}–${formatted(series.max, series.metric.decimals)}`
+              : point
+                ? formatted(point.value, series.metric.decimals)
+                : "—";
+          return (
+            <div className="chart-readout" key={series.metric.key}>
+              <span
+                className="metric-swatch"
+                style={{ backgroundColor: series.metric.color }}
+              />
+              <span>{series.metric.label}</span>
+              <strong>
+                {value} {series.metric.unit}
+              </strong>
+            </div>
+          );
+        })}
       </div>
       <svg
         className="metric-chart"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label={`${metric.label} across workout time`}
+        aria-label={`${metrics.map((metric) => metric.label).join(", ")} across workout time`}
         onPointerMove={trackPointer}
-        onPointerLeave={() => setHovered(null)}
+        onPointerLeave={() => setHoveredTime(null)}
       >
         {[0, 1, 2, 3, 4].map((index) => {
           const y = TOP + (index / 4) * chart.plotHeight;
-          const value = chart.high - (index / 4) * (chart.high - chart.low);
           return (
-            <g key={index}>
-              <line
-                x1={LEFT}
-                x2={WIDTH - RIGHT}
-                y1={y}
-                y2={y}
-                className="chart-grid"
-              />
-              <text
-                x={LEFT - 10}
-                y={y + 4}
-                textAnchor="end"
-                className="chart-tick"
-              >
-                {formatted(value, metric.decimals)}
-              </text>
-            </g>
+            <line
+              key={index}
+              x1={LEFT}
+              x2={WIDTH - RIGHT}
+              y1={y}
+              y2={y}
+              className="chart-grid"
+            />
           );
         })}
         {[0, 1, 2, 3, 4].map((index) => {
@@ -236,39 +293,51 @@ function MetricChart({
             </text>
           );
         })}
-        <path
-          d={chart.path}
-          fill="none"
-          stroke={metric.color}
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {chart.points.length === 1 && (
-          <circle
-            cx={chart.points[0].x}
-            cy={chart.points[0].y}
-            r="4"
-            fill={metric.color}
-          />
-        )}
-        {hovered && (
+        {chart.series.map((series) => (
+          <g key={series.metric.key}>
+            <path
+              d={series.path}
+              fill="none"
+              stroke={series.metric.color}
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+            {series.points.length === 1 && (
+              <circle
+                cx={series.points[0].x}
+                cy={series.points[0].y}
+                r="4"
+                fill={series.metric.color}
+              />
+            )}
+          </g>
+        ))}
+        {hoverX != null && (
           <g>
             <line
-              x1={hovered.x}
-              x2={hovered.x}
+              x1={hoverX}
+              x2={hoverX}
               y1={TOP}
               y2={HEIGHT - BOTTOM}
               className="chart-crosshair"
             />
-            <circle
-              cx={hovered.x}
-              cy={hovered.y}
-              r="5"
-              fill="#fff"
-              stroke={metric.color}
-              strokeWidth="2.5"
-            />
+            {chart.series.map((series) => {
+              const point = nearestPoint(series.points, hoveredTime!);
+              return (
+                point && (
+                  <circle
+                    key={series.metric.key}
+                    cx={point.x}
+                    cy={point.y}
+                    r="5"
+                    fill="#fff"
+                    stroke={series.metric.color}
+                    strokeWidth="2.5"
+                  />
+                )
+              );
+            })}
           </g>
         )}
       </svg>
@@ -290,13 +359,19 @@ export default function WorkoutDetail({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedKey, setSelectedKey] = useState<MetricKey>("hr");
+  const [selectedKeys, setSelectedKeys] = useState<MetricKey[]>(["hr"]);
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setDetail(
-        await api<Detail>(`/api/workouts/${workoutId}`, session.access_token),
+      const nextDetail = await api<Detail>(
+        `/api/workouts/${workoutId}`,
+        session.access_token,
       );
+      setDetail(nextDetail);
+      const firstAvailable = METRICS.find((metric) =>
+        hasMetric(nextDetail.samples, metric),
+      );
+      setSelectedKeys(firstAvailable ? [firstAvailable.key] : []);
       setError("");
     } catch (cause) {
       setError(
@@ -313,14 +388,11 @@ export default function WorkoutDetail({
   const workout = detail?.workout;
   const samples = detail?.samples ?? [];
   const availableMetrics = METRICS.filter((metric) =>
-    samples.some(
-      (sample) =>
-        sample[metric.key] != null && Number.isFinite(sample[metric.key]),
-    ),
+    hasMetric(samples, metric),
   );
-  const activeMetric =
-    availableMetrics.find((metric) => metric.key === selectedKey) ??
-    availableMetrics[0];
+  const selectedMetrics = availableMetrics.filter((metric) =>
+    selectedKeys.includes(metric.key),
+  );
   const stats = workout
     ? [
         workout.distance_m != null && {
@@ -445,33 +517,42 @@ export default function WorkoutDetail({
               ))}
             </section>
             <section className="metric-section" aria-label="Workout metrics">
-              {activeMetric ? (
+              {availableMetrics.length ? (
                 <>
                   <div
-                    className="metric-tabs"
-                    role="tablist"
-                    aria-label="Chart metric"
+                    className="metric-options"
+                    role="group"
+                    aria-label="Chart metrics"
                   >
                     {availableMetrics.map((metric) => (
-                      <button
-                        key={metric.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={metric.key === activeMetric.key}
-                        className={
-                          metric.key === activeMetric.key ? "active" : ""
-                        }
-                        onClick={() => setSelectedKey(metric.key)}
-                      >
+                      <label className="metric-option" key={metric.key}>
+                        <input
+                          type="checkbox"
+                          checked={selectedKeys.includes(metric.key)}
+                          style={{ accentColor: metric.color }}
+                          onChange={() =>
+                            setSelectedKeys((current) =>
+                              current.includes(metric.key)
+                                ? current.filter((key) => key !== metric.key)
+                                : [...current, metric.key],
+                            )
+                          }
+                        />
+                        <span
+                          className="metric-swatch"
+                          style={{ backgroundColor: metric.color }}
+                        />
                         {metric.label}
-                      </button>
+                      </label>
                     ))}
                   </div>
-                  <MetricChart
-                    key={activeMetric.key}
-                    samples={samples}
-                    metric={activeMetric}
-                  />
+                  {selectedMetrics.length ? (
+                    <MetricChart samples={samples} metrics={selectedMetrics} />
+                  ) : (
+                    <p className="detail-state">
+                      Select a metric to view the chart.
+                    </p>
+                  )}
                 </>
               ) : (
                 <p className="detail-state">
