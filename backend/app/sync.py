@@ -6,6 +6,7 @@ GarminDB is an optional, local dependency. Its credentials stay in its own
 
 import argparse
 import json
+import logging
 import sqlite3
 import subprocess
 from datetime import datetime
@@ -13,7 +14,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .settings import Settings, get_settings
+from .streams import average_metric, read_samples
 from .supabase import SupabaseGateway
+
+logger = logging.getLogger(__name__)
 
 
 def seconds(value: str | None) -> int | None:
@@ -29,6 +33,7 @@ def normalize(row: sqlite3.Row, *, metric: bool, timezone_name: str, user_id: st
         local = local.replace(tzinfo=ZoneInfo(timezone_name))
     distance = row["distance"]
     ascent = row["ascent"]
+    avg_speed = row["avg_speed"]
     return {
         "user_id": user_id,
         "garmin_account_id": account_id,
@@ -41,7 +46,11 @@ def normalize(row: sqlite3.Row, *, metric: bool, timezone_name: str, user_id: st
         "elapsed_time_s": seconds(row["elapsed_time"]),
         "elevation_gain_m": round(ascent * (1 if metric else 0.3048), 2) if ascent is not None else None,
         "avg_heart_rate_bpm": row["avg_hr"],
-        "avg_power_w": None,  # GarminDB's activity summary does not expose power.
+        "max_heart_rate_bpm": row["max_hr"],
+        "avg_cadence_rpm": row["avg_cadence"],
+        "avg_speed_mps": round(avg_speed * (1 / 3.6 if metric else 0.44704), 3) if avg_speed is not None else None,
+        "calories": row["calories"],
+        "avg_power_w": None,  # Filled from FIT records when available.
     }
 
 
@@ -52,7 +61,8 @@ def read_activities(path: Path) -> list[sqlite3.Row]:
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """select activity_id, name, type, sport, start_time, distance,
-                      moving_time, elapsed_time, ascent, avg_hr
+                      moving_time, elapsed_time, ascent, avg_hr, max_hr,
+                      avg_cadence, avg_speed, calories
                from activities where start_time is not null
                order by start_time desc"""
         ).fetchall()
@@ -74,12 +84,39 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
     gateway = SupabaseGateway(settings)
     account_id = gateway.upsert_account(settings.garmin_owner_user_id, garmin_login)
     metric = bool(config.get("settings", {}).get("metric", False))
-    rows = [
-        normalize(row, metric=metric, timezone_name=settings.garmin_timezone,
-                  user_id=settings.garmin_owner_user_id, account_id=account_id)
-        for row in read_activities(Path(settings.garmin_db_path).expanduser())
-    ]
-    gateway.upsert_workouts(rows)
+    rows = []
+    streams_by_activity = {}
+    db_path = Path(settings.garmin_db_path).expanduser()
+    fit_dir = Path(settings.garmin_fit_dir).expanduser()
+    for source in read_activities(db_path):
+        workout = normalize(source, metric=metric, timezone_name=settings.garmin_timezone,
+                            user_id=settings.garmin_owner_user_id, account_id=account_id)
+        activity_id = workout["garmin_activity_id"]
+        try:
+            samples = read_samples(
+                activity_id=activity_id, started_at=workout["started_at"],
+                elapsed_time_s=workout["elapsed_time_s"], fit_dir=fit_dir,
+                db_path=db_path, metric=metric, timezone_name=settings.garmin_timezone,
+            )
+        except (OSError, sqlite3.Error, ValueError):
+            logger.exception("Could not read metric samples for activity %s", activity_id)
+            samples = []
+        power = average_metric(samples, "power")
+        cadence = average_metric(samples, "cadence")
+        if power is not None:
+            workout["avg_power_w"] = round(power)
+        if cadence is not None and workout["avg_cadence_rpm"] is None:
+            workout["avg_cadence_rpm"] = round(cadence, 1)
+        rows.append(workout)
+        if samples:
+            streams_by_activity[activity_id] = samples
+
+    workout_ids = gateway.upsert_workouts(rows)
+    gateway.upsert_streams([
+        {"workout_id": workout_ids[activity_id],
+         "user_id": settings.garmin_owner_user_id, "samples": samples}
+        for activity_id, samples in streams_by_activity.items()
+    ])
     gateway.mark_synced(account_id)
     return len(rows)
 

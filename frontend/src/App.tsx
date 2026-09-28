@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
+import { api } from "./api";
+import WorkoutDetail from "./WorkoutDetail";
 
 type Workout = {
   id: string;
@@ -23,19 +25,6 @@ type ConnectionResponse = {
   connected: boolean;
   account: { garmin_login: string; last_synced_at: string | null } | null;
 };
-
-async function api<T>(path: string, token: string): Promise<T> {
-  const response = await fetch(path, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok)
-    throw new Error(
-      response.status === 401
-        ? "Your session expired. Sign in again."
-        : "Could not load data from the API.",
-    );
-  return response.json() as Promise<T>;
-}
 
 const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
@@ -143,9 +132,11 @@ function AuthScreen() {
 function Dashboard({
   session,
   onSignOut,
+  onOpenWorkout,
 }: {
   session: Session;
   onSignOut: () => void;
+  onOpenWorkout: (id: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [workouts, setWorkouts] = useState<WorkoutResponse | null>(null);
@@ -196,7 +187,8 @@ function Dashboard({
       <main className="dashboard">
         <div className="page-heading">
           <h1>
-            Workouts <span className="workout-count">({total.toLocaleString()})</span>
+            Workouts{" "}
+            <span className="workout-count">({total.toLocaleString()})</span>
           </h1>
         </div>
         {connection?.connected === false && (
@@ -239,7 +231,22 @@ function Dashboard({
               </thead>
               <tbody>
                 {workouts?.items.map((workout) => (
-                  <tr key={workout.id}>
+                  <tr
+                    key={workout.id}
+                    className="workout-row"
+                    onClick={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.button !== 0 ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      onOpenWorkout(workout.id);
+                    }}
+                  >
                     <td className="date-cell">
                       {new Intl.DateTimeFormat("en-US", {
                         month: "short",
@@ -247,7 +254,26 @@ function Dashboard({
                         year: "numeric",
                       }).format(new Date(workout.started_at))}
                     </td>
-                    <td className="name-cell">{workout.name}</td>
+                    <td className="name-cell">
+                      <a
+                        className="workout-link"
+                        href={`/workouts/${workout.id}`}
+                        onClick={(event) => {
+                          if (
+                            event.button !== 0 ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          )
+                            return;
+                          event.preventDefault();
+                          onOpenWorkout(workout.id);
+                        }}
+                      >
+                        {workout.name}
+                      </a>
+                    </td>
                     <td>
                       <span className="type-tag">{workout.activity_type}</span>
                     </td>
@@ -308,6 +334,17 @@ function Dashboard({
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pathname, setPathname] = useState(window.location.pathname);
+  useEffect(() => {
+    const updatePath = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", updatePath);
+    return () => window.removeEventListener("popstate", updatePath);
+  }, []);
+  function navigate(path: string) {
+    window.history.pushState({}, "", path);
+    setPathname(path);
+    window.scrollTo(0, 0);
+  }
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -337,15 +374,25 @@ export default function App() {
       </main>
     );
   if (loading) return <div className="loading">Loading Cadence…</div>;
-  return session ? (
-    <Dashboard
+  if (!session) return <AuthScreen />;
+  const signOut = () => {
+    setSession(null);
+    void supabase?.auth.signOut({ scope: "local" });
+  };
+  const detailPath = pathname.match(/^\/workouts\/([0-9a-f-]{36})\/?$/i);
+  return detailPath ? (
+    <WorkoutDetail
+      key={detailPath[1]}
       session={session}
-      onSignOut={() => {
-        setSession(null);
-        void supabase?.auth.signOut({ scope: "local" });
-      }}
+      workoutId={detailPath[1]}
+      onBack={() => navigate("/")}
+      onSignOut={signOut}
     />
   ) : (
-    <AuthScreen />
+    <Dashboard
+      session={session}
+      onSignOut={signOut}
+      onOpenWorkout={(id) => navigate(`/workouts/${id}`)}
+    />
   );
 }

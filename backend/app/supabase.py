@@ -51,6 +51,32 @@ class SupabaseGateway:
         total = response.headers.get("content-range", "*/0").split("/")[-1]
         return response.json(), int(total) if total.isdigit() else 0
 
+    def workout_detail(self, token: str, user_id: str, workout_id: str) -> dict[str, Any] | None:
+        try:
+            workout_response = httpx.get(
+                f"{self.base}/rest/v1/workouts",
+                params={
+                    "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elapsed_time_s,elevation_gain_m,avg_heart_rate_bpm,max_heart_rate_bpm,avg_power_w,avg_cadence_rpm,avg_speed_mps,calories",
+                    "id": f"eq.{workout_id}", "user_id": f"eq.{user_id}", "limit": "1",
+                },
+                headers=self._headers(token), timeout=15,
+            )
+            workout_response.raise_for_status()
+            workouts = workout_response.json()
+            if not workouts:
+                return None
+            stream_response = httpx.get(
+                f"{self.base}/rest/v1/workout_streams",
+                params={"select": "samples", "workout_id": f"eq.{workout_id}",
+                        "user_id": f"eq.{user_id}", "limit": "1"},
+                headers=self._headers(token), timeout=30,
+            )
+            stream_response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load workout details") from exc
+        streams = stream_response.json()
+        return {"workout": workouts[0], "samples": streams[0]["samples"] if streams else []}
+
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
             response = httpx.get(
@@ -88,18 +114,36 @@ class SupabaseGateway:
             raise SupabaseError("Could not bind Garmin account") from exc
         return response.json()[0]["id"]
 
-    def upsert_workouts(self, rows: list[dict[str, Any]]) -> None:
+    def upsert_workouts(self, rows: list[dict[str, Any]]) -> dict[str, str]:
+        ids = {}
         for start in range(0, len(rows), 100):
             try:
                 response = httpx.post(
                     f"{self.base}/rest/v1/workouts",
-                    params={"on_conflict": "garmin_account_id,garmin_activity_id"},
+                    params={"on_conflict": "garmin_account_id,garmin_activity_id",
+                            "select": "id,garmin_activity_id"},
                     json=rows[start:start + 100],
                     headers=self._headers("", write=True), timeout=30,
                 )
                 response.raise_for_status()
             except httpx.HTTPError as exc:
                 raise SupabaseError("Could not store workouts") from exc
+            ids.update({row["garmin_activity_id"]: row["id"] for row in response.json()})
+        return ids
+
+    def upsert_streams(self, rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            headers = self._headers("", write=True)
+            headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
+            try:
+                response = httpx.post(
+                    f"{self.base}/rest/v1/workout_streams",
+                    params={"on_conflict": "workout_id"}, json=row,
+                    headers=headers, timeout=30,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise SupabaseError("Could not store workout samples") from exc
 
     def mark_synced(self, account_id: str) -> None:
         from datetime import datetime, timezone

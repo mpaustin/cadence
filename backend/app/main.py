@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +42,18 @@ def workouts(auth: Annotated[tuple[str, str], Depends(authenticated_user)], page
     except SupabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"items": rows, "total": total, "page": page, "page_size": 50}
+
+
+@app.get("/api/workouts/{workout_id}")
+def workout_detail(workout_id: UUID, auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        detail = SupabaseGateway(get_settings()).workout_detail(token, user_id, str(workout_id))
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Workout not found")
+    return detail
 
 
 @app.get("/api/garmin-connection")

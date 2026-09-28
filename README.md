@@ -46,10 +46,10 @@ Open http://localhost:5173. The frontend's Vite proxy forwards `/api` to FastAPI
 2. Put that UUID in `GARMIN_OWNER_USER_ID` in `backend/.env`.
 3. Install GarminDB into the backend environment: `.venv/bin/pip install -e '.[garmin]'`.
 4. Copy [GarminDB's sample config](https://github.com/tcgoetz/GarminDB/blob/master/garmindb/GarminConnectConfig.json.example) to `~/.GarminDb/GarminConnectConfig.json`, fill in your Garmin login locally, and set its `settings.metric` value accurately. Keep that file private. Set `GARMIN_TIMEZONE` in `backend/.env` to the timezone your GarminDB activity times use.
-5. From `backend`, run `.venv/bin/python -m app.sync` once. This downloads recent Garmin activities and copies the SQLite summaries to Supabase. For a full history, first run GarminDB's documented `garmindb_cli.py --all --download --import --analyze`, then `.venv/bin/python -m app.sync --skip-download`.
+5. From `backend`, run `.venv/bin/python -m app.sync` once. This downloads recent Garmin activities and copies their summaries and recorded metric samples to Supabase. For a full history, first run GarminDB's documented `garmindb_cli.py --all --download --import --analyze`, then `.venv/bin/python -m app.sync --skip-download`. Set `GARMIN_FIT_DIR` if GarminDB stores the original FIT files outside the default archive path.
 6. After a successful manual sync, set `GARMIN_SYNC_INTERVAL_HOURS` in `backend/.env` (12 by default), then run `.venv/bin/python -m app.install_schedule` to install or update a macOS LaunchAgent. It checks at that interval while you are logged in. See `backend/logs/` for output.
 
-The worker upserts on the Garmin activity ID, so rerunning it does not create duplicate workouts. GarminDB's summary does not expose average power; that column is ready for future FIT parsing. FIT files remain in GarminDB's local archive.
+The worker upserts on the Garmin activity ID, so rerunning it does not create duplicate workouts. It reads timestamped heart rate, power, speed, cadence, elevation, and temperature from GarminDB's local FIT archive, falling back to SQLite records where needed. Workout summaries and available samples are stored in Supabase under the linked user account. The detail page shows charts only for metrics recorded on that workout; power and cadence will appear automatically when a future ride includes them. FIT files remain in GarminDB's local archive.
 
 ## Verify
 

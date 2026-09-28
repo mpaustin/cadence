@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     supabase_service_role_key: str
     garmin_owner_user_id: str = ""
     garmin_db_path: str = "~/HealthData/DBs/garmin_activities.db"
+    garmin_fit_dir: str = "~/HealthData/FitFiles/Activities"
     garmin_config_path: str = "~/.GarminDb/GarminConnectConfig.json"
     garmin_timezone: str = "America/Chicago"
     garmin_cli: str = "garmindb_cli.py"
