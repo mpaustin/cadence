@@ -437,6 +437,10 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           sample.grade_pct != null && Number.isFinite(sample.grade_pct)
             ? sample.grade_pct
             : null,
+        altitude_m:
+          sample.altitude_m != null && Number.isFinite(sample.altitude_m)
+            ? sample.altitude_m
+            : null,
       }));
     if (coordinates.length < 2) return null;
 
@@ -611,9 +615,13 @@ function RouteMap({ samples }: { samples: Sample[] }) {
               return;
             }
             map.getCanvas().style.cursor = "crosshair";
+            const elevation =
+              closest.altitude_m == null
+                ? ""
+                : ` · Elevation ${formatted(closest.altitude_m * 3.28084, 0)} ft`;
             gradePopup
               .setLngLat([closest.longitude, closest.latitude])
-              .setText(`Grade ${formatted(closest.grade_pct!, 1)}%`)
+              .setText(`Grade ${formatted(closest.grade_pct!, 1)}%${elevation}`)
               .addTo(map);
           };
           map.on("mousemove", showGrade);
