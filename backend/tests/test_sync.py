@@ -1,6 +1,6 @@
 import sqlite3
 
-from app.sync import normalize, seconds
+from app.sync import heart_rate_zone_snapshot, normalize, seconds
 
 
 def test_time_and_unit_normalization():
@@ -25,3 +25,23 @@ def test_time_and_unit_normalization():
     assert result["calories"] == 620
     assert result["started_at"] == "2026-09-27T08:30:00-05:00"
     assert seconds("00:00:00.500000") == 0
+
+
+def test_heart_rate_zone_snapshot_prefers_sport_and_preserves_times():
+    configurations = [
+        {"trainingMethod": "HR_MAX", "sport": "DEFAULT", "zone1Floor": 90,
+         "zone2Floor": 110, "zone3Floor": 130, "zone4Floor": 150,
+         "zone5Floor": 170, "maxHeartRateUsed": 190},
+        {"trainingMethod": "LTHR", "sport": "CYCLING", "zone1Floor": 100,
+         "zone2Floor": 120, "zone3Floor": 140, "zone4Floor": 155,
+         "zone5Floor": 170, "lactateThresholdHeartRateUsed": 165},
+    ]
+    result = heart_rate_zone_snapshot(
+        configurations, [10.1234, 20, 30, 40, 50], "cycling",
+    )
+    assert result is not None
+    assert result["sport"] == "CYCLING"
+    assert result["zones"][0] == {
+        "zone": 1, "min_bpm": 100, "max_bpm": 119, "time_s": 10.123,
+    }
+    assert result["zones"][4]["max_bpm"] is None

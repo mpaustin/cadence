@@ -190,15 +190,25 @@ class SupabaseGateway:
                 headers=self._headers(token), timeout=30,
             )
             stream_response.raise_for_status()
+            zones_response = httpx.get(
+                f"{self.base}/rest/v1/workout_heart_rate_zones",
+                params={"select": "training_method,sport,max_heart_rate_bpm,resting_heart_rate_bpm,lactate_threshold_heart_rate_bpm,zones,captured_at",
+                        "workout_id": f"eq.{workout_id}", "user_id": f"eq.{user_id}",
+                        "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            zones_response.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not load workout details") from exc
         streams = stream_response.json()
+        heart_rate_zones = zones_response.json()
         workout = workouts[0]
         local_date = workout_local_date(workout["started_at"], self.settings.garmin_timezone)
         ftp = self.ftp_record_on(token, user_id, local_date)
         power_settings = self.power_settings_for_workout(token, user_id, workout_id)
         return {"workout": workout, "samples": streams[0]["samples"] if streams else [],
-                "ftp": ftp, "power_settings": power_settings}
+                "ftp": ftp, "power_settings": power_settings,
+                "heart_rate_zones": heart_rate_zones[0] if heart_rate_zones else None}
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
@@ -267,6 +277,21 @@ class SupabaseGateway:
                 response.raise_for_status()
             except httpx.HTTPError as exc:
                 raise SupabaseError("Could not store workout samples") from exc
+
+    def insert_heart_rate_zone_snapshots(self, rows: list[dict[str, Any]]) -> None:
+        """Insert zone snapshots once; later syncs must preserve workout history."""
+        for start in range(0, len(rows), 100):
+            headers = self._headers("", write=True)
+            headers["Prefer"] = "resolution=ignore-duplicates,return=minimal"
+            try:
+                response = httpx.post(
+                    f"{self.base}/rest/v1/workout_heart_rate_zones",
+                    params={"on_conflict": "workout_id"}, json=rows[start:start + 100],
+                    headers=headers, timeout=30,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise SupabaseError("Could not store heart-rate-zone snapshots") from exc
 
     def mark_synced(self, account_id: str) -> None:
         from datetime import datetime, timezone

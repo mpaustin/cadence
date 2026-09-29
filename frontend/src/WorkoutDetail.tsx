@@ -44,11 +44,27 @@ type Workout = {
   avg_speed_mps: number | null;
   calories: number | null;
 };
+type HeartRateZone = {
+  zone: number;
+  min_bpm: number;
+  max_bpm: number | null;
+  time_s: number | null;
+};
+type HeartRateZoneSnapshot = {
+  training_method: string;
+  sport: string;
+  max_heart_rate_bpm: number | null;
+  resting_heart_rate_bpm: number | null;
+  lactate_threshold_heart_rate_bpm: number | null;
+  zones: HeartRateZone[];
+  captured_at: string;
+};
 type Detail = {
   workout: Workout;
   samples: Sample[];
   ftp: { effective_date: string; ftp_watts: number } | null;
   power_settings: WorkoutPowerSettings | null;
+  heart_rate_zones: HeartRateZoneSnapshot | null;
 };
 type Metric = {
   key: MetricKey;
@@ -413,6 +429,114 @@ function MetricChart({
         )}
       </svg>
     </div>
+  );
+}
+
+const HEART_RATE_ZONE_COLORS = [
+  "#a9a18f",
+  "#7f936b",
+  "#c59a4b",
+  "#bc7440",
+  "#c8564f",
+];
+const HEART_RATE_ZONE_NAMES = [
+  "Warm up",
+  "Easy",
+  "Aerobic",
+  "Threshold",
+  "Maximum",
+];
+
+function HeartRateZones({ snapshot }: { snapshot: HeartRateZoneSnapshot }) {
+  const [activeZone, setActiveZone] = useState<number | null>(null);
+  const zones = [...snapshot.zones].sort((a, b) => a.zone - b.zone);
+  const total = zones.reduce(
+    (sum, zone) =>
+      sum +
+      (zone.time_s != null && Number.isFinite(zone.time_s)
+        ? Math.max(0, zone.time_s)
+        : 0),
+    0,
+  );
+  if (!total) return null;
+
+  return (
+    <section
+      className="heart-rate-zones"
+      aria-labelledby="heart-rate-zones-title"
+    >
+      <div className="heart-rate-zones-head">
+        <h2 id="heart-rate-zones-title">Heart rate zones</h2>
+        <span>{chartTime(total)}</span>
+      </div>
+      <div
+        className="heart-rate-zone-bar"
+        aria-label="Heart rate zone distribution"
+      >
+        {zones.map((zone) => {
+          const seconds = Math.max(0, zone.time_s ?? 0);
+          if (!seconds) return null;
+          const percentage = (seconds / total) * 100;
+          return (
+            <button
+              type="button"
+              className={
+                activeZone != null && activeZone !== zone.zone ? "is-muted" : ""
+              }
+              key={zone.zone}
+              style={{
+                width: `${percentage}%`,
+                backgroundColor: HEART_RATE_ZONE_COLORS[zone.zone - 1],
+              }}
+              aria-label={`Zone ${zone.zone}: ${formatted(percentage, 1)}%`}
+              onMouseEnter={() => setActiveZone(zone.zone)}
+              onMouseLeave={() => setActiveZone(null)}
+              onFocus={() => setActiveZone(zone.zone)}
+              onBlur={() => setActiveZone(null)}
+            />
+          );
+        })}
+      </div>
+      <div className="heart-rate-zone-list">
+        {zones.map((zone) => {
+          const seconds = Math.max(0, zone.time_s ?? 0);
+          const percentage = (seconds / total) * 100;
+          const range =
+            zone.max_bpm == null
+              ? `${zone.min_bpm}+ bpm`
+              : `${zone.min_bpm}–${zone.max_bpm} bpm`;
+          return (
+            <div
+              className={`heart-rate-zone-row${activeZone != null && activeZone !== zone.zone ? " is-muted" : ""}`}
+              key={zone.zone}
+              tabIndex={0}
+              onMouseEnter={() => setActiveZone(zone.zone)}
+              onMouseLeave={() => setActiveZone(null)}
+              onFocus={() => setActiveZone(zone.zone)}
+              onBlur={() => setActiveZone(null)}
+            >
+              <span
+                className="heart-rate-zone-dot"
+                style={{
+                  backgroundColor: HEART_RATE_ZONE_COLORS[zone.zone - 1],
+                }}
+              />
+              <strong>Z{zone.zone}</strong>
+              <span className="heart-rate-zone-name">
+                {HEART_RATE_ZONE_NAMES[zone.zone - 1]}
+              </span>
+              <span className="heart-rate-zone-range">{range}</span>
+              <strong className="heart-rate-zone-time">
+                {chartTime(seconds)}
+              </strong>
+              <strong className="heart-rate-zone-percent">
+                {formatted(percentage, 1)}%
+              </strong>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -867,6 +991,7 @@ export default function WorkoutDetail({
   const samples = detail?.samples ?? [];
   const ftp = detail?.ftp ?? null;
   const powerSettings = detail?.power_settings ?? null;
+  const heartRateZones = detail?.heart_rate_zones ?? null;
   const canEstimate =
     workout?.avg_power_w == null &&
     !samples.some((sample) => sample.power != null) &&
@@ -1046,7 +1171,10 @@ export default function WorkoutDetail({
             </div>
             <section className="stat-panel" aria-label="Workout statistics">
               {[primaryStats, secondaryStats].map((row, rowIndex) => (
-                <div className={`stat-row stat-row-${rowIndex + 1}`} key={rowIndex}>
+                <div
+                  className={`stat-row stat-row-${rowIndex + 1}`}
+                  key={rowIndex}
+                >
                   {row.map((stat) => (
                     <div className="stat-item" key={stat.label}>
                       <span>{stat.label}</span>
@@ -1128,6 +1256,7 @@ export default function WorkoutDetail({
                 </p>
               )}
             </section>
+            {heartRateZones && <HeartRateZones snapshot={heartRateZones} />}
             <RouteMap samples={samples} />
           </>
         )}

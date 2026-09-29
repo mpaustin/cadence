@@ -20,6 +20,63 @@ from .supabase import SupabaseGateway
 logger = logging.getLogger(__name__)
 
 
+def fetch_heart_rate_zones(settings: Settings) -> list[dict]:
+    """Read the current Garmin zone configuration through GarminDB's session."""
+    from garmindb import GarminConnectConfigManager
+    from garmindb.garmin_connect_auth_adapter import GarminConnectAuthAdapter
+
+    config_dir = str(Path(settings.garmin_config_path).expanduser().parent)
+    client = GarminConnectAuthAdapter(GarminConnectConfigManager(config_dir))
+    client.login()
+    return client.client.get_heart_rate_zones()
+
+
+def read_heart_rate_zone_times(fit_dir: Path, activity_id: str) -> list[float | None]:
+    """Read Garmin's time-in-zone totals from the downloaded activity summary."""
+    path = fit_dir / f"activity_{activity_id}.json"
+    if not path.is_file():
+        return [None] * 5
+    summary = json.loads(path.read_text())
+    return [summary.get(f"hrTimeInZone_{zone}") for zone in range(1, 6)]
+
+
+def heart_rate_zone_snapshot(
+    configurations: list[dict], zone_times: list[float | None], activity_type: str,
+) -> dict | None:
+    """Build the immutable zone configuration and totals stored with a workout."""
+    if not configurations:
+        return None
+    requested_sport = "CYCLING" if activity_type.lower() == "cycling" else activity_type.upper()
+    config = next(
+        (item for item in configurations if item.get("sport", "").upper() == requested_sport),
+        None,
+    ) or next(
+        (item for item in configurations if item.get("sport", "").upper() == "DEFAULT"),
+        configurations[0],
+    )
+    floors = [config.get(f"zone{zone}Floor") for zone in range(1, 6)]
+    if any(floor is None for floor in floors):
+        return None
+    zones = []
+    for index, floor in enumerate(floors):
+        next_floor = floors[index + 1] if index + 1 < len(floors) else None
+        time_value = zone_times[index] if index < len(zone_times) else None
+        zones.append({
+            "zone": index + 1,
+            "min_bpm": int(floor),
+            "max_bpm": int(next_floor) - 1 if next_floor is not None else None,
+            "time_s": round(float(time_value), 3) if time_value is not None else None,
+        })
+    return {
+        "training_method": config.get("trainingMethod") or "UNKNOWN",
+        "sport": config.get("sport") or "DEFAULT",
+        "max_heart_rate_bpm": config.get("maxHeartRateUsed"),
+        "resting_heart_rate_bpm": config.get("restingHeartRateUsed"),
+        "lactate_threshold_heart_rate_bpm": config.get("lactateThresholdHeartRateUsed"),
+        "zones": zones,
+    }
+
+
 def seconds(value: str | None) -> int | None:
     if value is None:
         return None
@@ -83,9 +140,15 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
         )
     gateway = SupabaseGateway(settings)
     account_id = gateway.upsert_account(settings.garmin_owner_user_id, garmin_login)
+    try:
+        zone_configurations = fetch_heart_rate_zones(settings)
+    except Exception:
+        logger.exception("Could not retrieve Garmin heart-rate-zone configuration")
+        zone_configurations = []
     metric = bool(config.get("settings", {}).get("metric", False))
     rows = []
     streams_by_activity = {}
+    zone_snapshots_by_activity = {}
     db_path = Path(settings.garmin_db_path).expanduser()
     fit_dir = Path(settings.garmin_fit_dir).expanduser()
     for source in read_activities(db_path):
@@ -110,12 +173,24 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
         rows.append(workout)
         if samples:
             streams_by_activity[activity_id] = samples
+        snapshot = heart_rate_zone_snapshot(
+            zone_configurations,
+            read_heart_rate_zone_times(fit_dir, activity_id),
+            workout["activity_type"],
+        )
+        if snapshot:
+            zone_snapshots_by_activity[activity_id] = snapshot
 
     workout_ids = gateway.upsert_workouts(rows)
     gateway.upsert_streams([
         {"workout_id": workout_ids[activity_id],
          "user_id": settings.garmin_owner_user_id, "samples": samples}
         for activity_id, samples in streams_by_activity.items()
+    ])
+    gateway.insert_heart_rate_zone_snapshots([
+        {"workout_id": workout_ids[activity_id],
+         "user_id": settings.garmin_owner_user_id, **snapshot}
+        for activity_id, snapshot in zone_snapshots_by_activity.items()
     ])
     gateway.mark_synced(account_id)
     return len(rows)

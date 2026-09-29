@@ -801,6 +801,95 @@ tbody tr:hover {
   line-height: 1.5;
   margin: 12px 0 0;
 }
+.heart-rate-zones {
+  margin-top: 36px;
+  padding: 22px 24px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+}
+.heart-rate-zones-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+.heart-rate-zones-head h2 {
+  margin: 0;
+  font:
+    800 18px/1.2 Manrope,
+    sans-serif;
+  letter-spacing: -0.025em;
+}
+.heart-rate-zones-head span {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.heart-rate-zone-bar {
+  display: flex;
+  height: 16px;
+  overflow: hidden;
+  margin-bottom: 16px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+}
+.heart-rate-zone-bar button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  transition: opacity 140ms ease;
+}
+.heart-rate-zone-bar button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -3px;
+}
+.heart-rate-zone-bar button.is-muted,
+.heart-rate-zone-row.is-muted {
+  opacity: 0.34;
+}
+.heart-rate-zone-list {
+  border-top: 1px solid var(--border);
+}
+.heart-rate-zone-row {
+  display: grid;
+  grid-template-columns: 10px 28px minmax(90px, 1fr) minmax(
+      110px,
+      1fr
+    ) 68px 54px;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  transition: opacity 140ms ease;
+}
+.heart-rate-zone-row:last-child {
+  border-bottom: 0;
+}
+.heart-rate-zone-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.heart-rate-zone-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.heart-rate-zone-row > strong {
+  color: var(--ink);
+}
+.heart-rate-zone-name,
+.heart-rate-zone-range {
+  color: var(--muted);
+}
+.heart-rate-zone-time,
+.heart-rate-zone-percent {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
 .route-section {
   margin-top: 36px;
 }
@@ -1032,6 +1121,28 @@ tbody tr:hover {
   }
   .chart-shell {
     padding: 18px;
+  }
+  .heart-rate-zones {
+    padding: 18px;
+  }
+  .heart-rate-zone-row {
+    grid-template-columns: 10px 28px minmax(0, 1fr) 60px 48px;
+    gap: 8px;
+  }
+  .heart-rate-zone-name {
+    display: none;
+  }
+  .heart-rate-zone-range {
+    grid-column: 3;
+    font-size: 11px;
+  }
+  .heart-rate-zone-time {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .heart-rate-zone-percent {
+    grid-column: 5;
+    grid-row: 1;
   }
   .route-map {
     min-height: 260px;
