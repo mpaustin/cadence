@@ -892,12 +892,18 @@ tbody tr:hover {
 .terrain-route-map .maplibregl-ctrl-group button {
   background-color: color-mix(in srgb, var(--surface) 94%, transparent);
 }
-.terrain-route-map .maplibregl-ctrl-attrib {
+.route-attribution {
+  margin-top: 7px;
   color: var(--muted);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-size: 10px;
+  text-align: right;
 }
-.terrain-route-map .maplibregl-ctrl-attrib a {
+.route-attribution a {
   color: var(--accent);
+  text-decoration: none;
+}
+.route-attribution a:hover {
+  text-decoration: underline;
 }
 @media (max-width: 750px) {
   .detail-main {

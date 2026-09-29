@@ -509,10 +509,6 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           }),
           "top-right",
         );
-        map.addControl(
-          new maplibre.AttributionControl({ compact: true }),
-          "bottom-left",
-        );
         map.on("load", () => {
           if (!map || cancelled) return;
           const terrainSource = "workout-terrain";
@@ -655,6 +651,15 @@ function RouteMap({ samples }: { samples: Sample[] }) {
             Finish
           </span>
         </div>
+      </div>
+      <div className="route-attribution">
+        Map data: <a href="https://mapterhorn.com/attribution">Mapterhorn</a>
+        {" · "}
+        <a href="https://openfreemap.org">OpenFreeMap</a>
+        {" · "}
+        <a href="https://www.openmaptiles.org">OpenMapTiles</a>
+        {" · "}
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
       </div>
     </section>
   );
