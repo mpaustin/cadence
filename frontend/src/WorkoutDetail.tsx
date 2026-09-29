@@ -906,7 +906,7 @@ export default function WorkoutDetail({
     if (grade == null || !Number.isFinite(grade)) return max;
     return max == null ? grade : Math.max(max, grade);
   }, null);
-  const stats = workout
+  const primaryStats = workout
     ? [
         workout.distance_m != null && {
           label: "Distance",
@@ -916,37 +916,47 @@ export default function WorkoutDetail({
           label: "Moving time",
           value: formatMovingTime(workout.moving_time_s),
         },
+        workout.avg_speed_mps != null && {
+          label: "Avg speed",
+          value: `${formatted(workout.avg_speed_mps * 2.236936, 1)} mph`,
+        },
         workout.elevation_gain_m != null && {
           label: "Elevation gain",
           value: `${Math.round(workout.elevation_gain_m * 3.28084).toLocaleString()} ft`,
+        },
+        workout.avg_power_w != null && {
+          label: "Avg power",
+          value: `${workout.avg_power_w} W`,
+          estimated: false,
+        },
+        estimatedAvgPower != null && {
+          label: "Avg power",
+          value: `${estimatedAvgPower} W`,
+          estimated: true,
+        },
+      ].filter(
+        (item): item is { label: string; value: string; estimated?: boolean } =>
+          Boolean(item),
+      )
+    : [];
+  const secondaryStats = workout
+    ? [
+        workout.avg_heart_rate_bpm != null && {
+          label: "Avg HR",
+          value: `${workout.avg_heart_rate_bpm} bpm`,
+        },
+        workout.max_heart_rate_bpm != null && {
+          label: "Max HR",
+          value: `${workout.max_heart_rate_bpm} bpm`,
         },
         {
           label: "Max grade",
           value: maxGrade == null ? "—" : `${formatted(maxGrade, 1)}%`,
         },
-        workout.avg_speed_mps != null && {
-          label: "Avg speed",
-          value: `${formatted(workout.avg_speed_mps * 2.236936, 1)} mph`,
-        },
-        workout.avg_heart_rate_bpm != null && {
-          label: "Avg heart rate",
-          value: `${workout.avg_heart_rate_bpm} bpm`,
-        },
-        workout.max_heart_rate_bpm != null && {
-          label: "Max heart rate",
-          value: `${workout.max_heart_rate_bpm} bpm`,
-        },
-        workout.avg_power_w != null && {
-          label: "Avg power",
-          value: `${workout.avg_power_w} W`,
-        },
-        estimatedAvgPower != null && {
-          label: "Est. avg power",
-          value: `${estimatedAvgPower} W`,
-        },
         powerLoad != null && {
           label: "Power load",
-          value: `${formatted(powerLoad, 1)}%${powerLoadIsEstimated ? " (est)" : ""}`,
+          value: `${formatted(powerLoad, 1)}%`,
+          estimated: powerLoadIsEstimated,
         },
         workout.avg_cadence_rpm != null && {
           label: "Avg cadence",
@@ -956,8 +966,9 @@ export default function WorkoutDetail({
           label: "Calories",
           value: workout.calories.toLocaleString(),
         },
-      ].filter((item): item is { label: string; value: string } =>
-        Boolean(item),
+      ].filter(
+        (item): item is { label: string; value: string; estimated?: boolean } =>
+          Boolean(item),
       )
     : [];
 
@@ -1033,14 +1044,18 @@ export default function WorkoutDetail({
               </div>
               <span className="type-tag">{workout.activity_type}</span>
             </div>
-            <section
-              className={`stat-grid${stats.length === 9 ? " stat-grid-nine" : ""}`}
-              aria-label="Workout statistics"
-            >
-              {stats.map((stat) => (
-                <div className="stat-card" key={stat.label}>
-                  <span>{stat.label}</span>
-                  <strong>{stat.value}</strong>
+            <section className="stat-panel" aria-label="Workout statistics">
+              {[primaryStats, secondaryStats].map((row, rowIndex) => (
+                <div className={`stat-row stat-row-${rowIndex + 1}`} key={rowIndex}>
+                  {row.map((stat) => (
+                    <div className="stat-item" key={stat.label}>
+                      <span>{stat.label}</span>
+                      <div className="stat-value">
+                        <strong>{stat.value}</strong>
+                        {stat.estimated && <small>EST</small>}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ))}
             </section>

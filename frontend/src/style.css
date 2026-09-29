@@ -619,40 +619,53 @@ tbody tr:hover {
 .detail-heading .type-tag {
   flex: none;
 }
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.stat-grid-nine {
-  grid-template-columns: repeat(20, minmax(0, 1fr));
-}
-.stat-grid-nine .stat-card {
-  grid-column: span 5;
-}
-.stat-grid-nine .stat-card:nth-child(n + 5) {
-  grid-column: span 4;
-}
-.stat-card {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  min-height: 104px;
-  padding: 20px 22px;
+.stat-panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
+  overflow: hidden;
 }
-.stat-card span {
+.stat-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.stat-row + .stat-row {
+  border-top: 1px solid var(--border);
+}
+.stat-item {
+  min-width: 0;
+  padding: 20px 22px;
+}
+.stat-item + .stat-item {
+  border-left: 1px solid var(--border);
+}
+.stat-item > span {
+  display: block;
+  margin-bottom: 9px;
   color: var(--muted);
   font-size: 12px;
 }
-.stat-card strong {
+.stat-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stat-value strong {
   color: var(--ink);
   font:
     800 25px/1.1 Manrope,
     sans-serif;
   letter-spacing: -0.035em;
+}
+.stat-value small {
+  padding: 3px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 .metric-section {
   margin-top: 36px;
@@ -996,17 +1009,25 @@ tbody tr:hover {
     align-items: flex-start;
     flex-direction: column;
   }
-  .stat-grid {
+  .stat-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
   }
-  .stat-grid-nine .stat-card,
-  .stat-grid-nine .stat-card:nth-child(n + 5) {
-    grid-column: auto;
-  }
-  .stat-card {
+  .stat-item {
     padding: 17px;
+    border-bottom: 1px solid var(--border);
   }
-  .stat-card strong {
+  .stat-item + .stat-item {
+    border-left: 0;
+  }
+  .stat-item:nth-child(even) {
+    border-left: 1px solid var(--border);
+  }
+  .stat-row:last-child .stat-item:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+  .stat-value strong {
     font-size: 20px;
   }
   .chart-shell {
