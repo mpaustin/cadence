@@ -892,6 +892,23 @@ tbody tr:hover {
 .terrain-route-map .maplibregl-ctrl-group button {
   background-color: color-mix(in srgb, var(--surface) 94%, transparent);
 }
+.route-grade-popup {
+  pointer-events: none;
+}
+.route-grade-popup .maplibregl-popup-content {
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 5px 18px rgb(38 37 30 / 14%);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.route-grade-popup .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+  border-bottom-color: var(--surface);
+}
 .route-attribution {
   margin-top: 7px;
   color: var(--muted);

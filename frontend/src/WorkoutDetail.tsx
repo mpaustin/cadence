@@ -433,6 +433,10 @@ function RouteMap({ samples }: { samples: Sample[] }) {
       .map((sample) => ({
         latitude: sample.latitude!,
         longitude: sample.longitude!,
+        grade_pct:
+          sample.grade_pct != null && Number.isFinite(sample.grade_pct)
+            ? sample.grade_pct
+            : null,
       }));
     if (coordinates.length < 2) return null;
 
@@ -559,6 +563,64 @@ function RouteMap({ samples }: { samples: Sample[] }) {
             source: "workout-route",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: { "line-color": "#8b4b2b", "line-width": 5 },
+          });
+          const gradePoints = route.coordinates.filter(
+            (point) => point.grade_pct != null,
+          );
+          const gradePopup = new maplibre.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            offset: 12,
+            className: "route-grade-popup",
+          });
+          const showGrade = (event: {
+            lngLat: { lat: number; lng: number };
+            point: { x: number; y: number };
+          }) => {
+            if (!map || !gradePoints.length) return;
+            const closest = gradePoints.reduce((nearest, point) => {
+              const nearestPixel = map!.project([
+                nearest.longitude,
+                nearest.latitude,
+              ]);
+              const pointPixel = map!.project([
+                point.longitude,
+                point.latitude,
+              ]);
+              const nearestX = nearestPixel.x - event.point.x;
+              const nearestY = nearestPixel.y - event.point.y;
+              const pointX = pointPixel.x - event.point.x;
+              const pointY = pointPixel.y - event.point.y;
+              return pointX * pointX + pointY * pointY <
+                nearestX * nearestX + nearestY * nearestY
+                ? point
+                : nearest;
+            });
+            const closestPixel = map.project([
+              closest.longitude,
+              closest.latitude,
+            ]);
+            if (
+              Math.hypot(
+                closestPixel.x - event.point.x,
+                closestPixel.y - event.point.y,
+              ) > 16
+            ) {
+              map.getCanvas().style.cursor = "";
+              gradePopup.remove();
+              return;
+            }
+            map.getCanvas().style.cursor = "crosshair";
+            gradePopup
+              .setLngLat([closest.longitude, closest.latitude])
+              .setText(`Grade ${formatted(closest.grade_pct!, 1)}%`)
+              .addTo(map);
+          };
+          map.on("mousemove", showGrade);
+          map.on("click", showGrade);
+          map.on("mouseout", () => {
+            if (map) map.getCanvas().style.cursor = "";
+            gradePopup.remove();
           });
           map.addSource("workout-endpoints", {
             type: "geojson",
