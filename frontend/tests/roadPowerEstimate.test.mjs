@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   averageEstimatedPower,
+  calculatePowerLoad,
   estimateRoadPowerSamples,
 } from "../src/roadPowerEstimate.ts";
 
@@ -35,7 +36,10 @@ test("retains measured power and zero-watt stops", () => {
   ];
   assert.equal(estimateRoadPowerSamples(measured, weights), measured);
   const stopped = [{ t: 0, speed_mps: 0, hr: 90 }];
-  assert.equal(estimateRoadPowerSamples(stopped, weights)[0].estimated_power_w, 0);
+  assert.equal(
+    estimateRoadPowerSamples(stopped, weights)[0].estimated_power_w,
+    0,
+  );
 });
 
 test("does not invent moving power without grade", () => {
@@ -57,4 +61,25 @@ test("averages available curve samples including zero-watt coasting", () => {
     150,
   );
   assert.equal(averageEstimatedPower([{}, {}]), null);
+});
+
+test("anchors power load at 100 points for one hour at FTP", () => {
+  const samples = Array.from({ length: 3600 }, (_, t) => ({ t, power: 244 }));
+  assert.equal(calculatePowerLoad(samples, 244), 100);
+});
+
+test("weights short high-power work above equal low-power work", () => {
+  const hard = Array.from({ length: 900 }, (_, t) => ({ t, power: 300 }));
+  const easy = Array.from({ length: 3600 }, (_, t) => ({ t, power: 75 }));
+  assert.equal(calculatePowerLoad(hard, 244), 37.8);
+  assert.equal(calculatePowerLoad(easy, 244), 9.4);
+});
+
+test("uses an estimated power curve when measured power is absent", () => {
+  const samples = Array.from({ length: 1800 }, (_, t) => ({
+    t,
+    estimated_power_w: 150,
+  }));
+  assert.equal(calculatePowerLoad(samples, 244), 18.9);
+  assert.equal(calculatePowerLoad(samples, 0), null);
 });

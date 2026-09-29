@@ -25,6 +25,80 @@ export function averageEstimatedPower(
   return count ? Math.round(total / count) : null;
 }
 
+type PowerLoadSample = {
+  t: number;
+  power?: number;
+  estimated_power_w?: number;
+};
+
+/**
+ * Duration-weighted intensity with a 30-second rolling power average.
+ * One hour at FTP scores 100 points.
+ */
+export function calculatePowerLoad(
+  samples: PowerLoadSample[],
+  ftpWatts: number,
+): number | null {
+  if (!Number.isFinite(ftpWatts) || ftpWatts <= 0 || samples.length < 2)
+    return null;
+
+  const powers = samples.map((sample) => {
+    const value =
+      sample.power != null ? sample.power : sample.estimated_power_w;
+    return value != null && Number.isFinite(value) && value >= 0 ? value : null;
+  });
+  const intervals = samples
+    .slice(1)
+    .map((sample, index) => sample.t - samples[index].t)
+    .filter((seconds) => seconds > 0 && seconds <= 30)
+    .sort((a, b) => a - b);
+  if (!intervals.length) return null;
+  const typicalInterval = intervals[Math.floor(intervals.length / 2)];
+
+  let score = 0;
+  let scoredSeconds = 0;
+  let windowStart = 0;
+  let windowTotal = 0;
+  let windowCount = 0;
+
+  for (let index = 0; index < samples.length; index++) {
+    const watts = powers[index];
+    if (watts != null) {
+      windowTotal += watts;
+      windowCount++;
+    }
+    while (
+      windowStart < index &&
+      samples[index].t - samples[windowStart].t > 30
+    ) {
+      const expired = powers[windowStart];
+      if (expired != null) {
+        windowTotal -= expired;
+        windowCount--;
+      }
+      windowStart++;
+    }
+
+    const seconds =
+      index + 1 < samples.length
+        ? samples[index + 1].t - samples[index].t
+        : typicalInterval;
+    if (
+      windowCount === 0 ||
+      !Number.isFinite(seconds) ||
+      seconds <= 0 ||
+      seconds > 30
+    )
+      continue;
+
+    const rollingPower = windowTotal / windowCount;
+    score += (rollingPower / ftpWatts) ** 2 * (seconds / 3600) * 100;
+    scoredSeconds += seconds;
+  }
+
+  return scoredSeconds ? Math.round(score * 10) / 10 : null;
+}
+
 const GRAVITY = 9.80665;
 const AIR_DENSITY = 1.2;
 const DRAG_AREA = 0.32;

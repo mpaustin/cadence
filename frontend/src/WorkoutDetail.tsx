@@ -4,6 +4,7 @@ import { api } from "./api";
 import { formatMovingTime } from "./format";
 import {
   averageEstimatedPower,
+  calculatePowerLoad,
   estimateRoadPowerSamples,
 } from "./roadPowerEstimate";
 import PowerSettingsModal, {
@@ -469,6 +470,18 @@ export default function WorkoutDetail({
   const estimatedAvgPower = canEstimate
     ? averageEstimatedPower(chartSamples)
     : null;
+  const powerLoad = ftp
+    ? calculatePowerLoad(chartSamples, ftp.ftp_watts)
+    : null;
+  const powerLoadIsEstimated =
+    !samples.some(
+      (sample) => sample.power != null && Number.isFinite(sample.power),
+    ) &&
+    chartSamples.some(
+      (sample) =>
+        sample.estimated_power_w != null &&
+        Number.isFinite(sample.estimated_power_w),
+    );
   const availableMetrics = METRICS.filter((metric) =>
     hasMetric(chartSamples, metric),
   );
@@ -517,6 +530,10 @@ export default function WorkoutDetail({
         estimatedAvgPower != null && {
           label: "Est. avg power",
           value: `${estimatedAvgPower} W`,
+        },
+        powerLoad != null && {
+          label: "Power load",
+          value: `${formatted(powerLoad, 1)} pts${powerLoadIsEstimated ? " (est)" : ""}`,
         },
         workout.avg_cadence_rpm != null && {
           label: "Avg cadence",
