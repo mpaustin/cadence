@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
 import {
@@ -416,6 +417,8 @@ const MAP_HEIGHT = 460;
 const MAP_PADDING = 34;
 
 function RouteMap({ samples }: { samples: Sample[] }) {
+  const mapContainer = useRef<HTMLDivElement>(null);
+  const [mapReady, setMapReady] = useState(false);
   const route = useMemo(() => {
     const coordinates = samples
       .filter(
@@ -465,8 +468,148 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`,
       )
       .join(" ");
-    return { points, path };
+    return { coordinates, points, path };
   }, [samples]);
+
+  useEffect(() => {
+    if (!route || !mapContainer.current) return;
+    let cancelled = false;
+    let map: import("maplibre-gl").Map | null = null;
+
+    void import("maplibre-gl")
+      .then((maplibre) => {
+        if (cancelled || !mapContainer.current) return;
+        maplibre.setWorkerUrl(maplibreWorkerUrl);
+        const coordinates = route.coordinates.map(
+          (point) => [point.longitude, point.latitude] as [number, number],
+        );
+        const bounds = coordinates.reduce(
+          (nextBounds, coordinate) => nextBounds.extend(coordinate),
+          new maplibre.LngLatBounds(coordinates[0], coordinates[0]),
+        );
+        map = new maplibre.Map({
+          container: mapContainer.current,
+          style:
+            import.meta.env.VITE_MAP_STYLE_URL ||
+            "https://tiles.openfreemap.org/styles/positron",
+          bounds,
+          fitBoundsOptions: { padding: 54 },
+          pitch: 42,
+          bearing: -12,
+          maxPitch: 75,
+          scrollZoom: false,
+          attributionControl: false,
+          canvasContextAttributes: { antialias: true },
+        });
+        map.addControl(
+          new maplibre.NavigationControl({
+            showCompass: true,
+            showZoom: true,
+            visualizePitch: true,
+          }),
+          "top-right",
+        );
+        map.addControl(
+          new maplibre.AttributionControl({ compact: true }),
+          "bottom-left",
+        );
+        map.on("load", () => {
+          if (!map || cancelled) return;
+          const terrainSource = "workout-terrain";
+          map.addSource(terrainSource, {
+            type: "raster-dem",
+            url:
+              import.meta.env.VITE_MAP_TERRAIN_URL ||
+              "https://tiles.mapterhorn.com/tilejson.json",
+            tileSize: 512,
+            encoding: "terrarium",
+          });
+          const firstSymbol = map
+            .getStyle()
+            .layers.find((layer) => layer.type === "symbol")?.id;
+          map.addLayer(
+            {
+              id: "workout-hillshade",
+              type: "hillshade",
+              source: terrainSource,
+              paint: {
+                "hillshade-exaggeration": 0.45,
+                "hillshade-shadow-color": "#5b4635",
+                "hillshade-highlight-color": "#f4f0e7",
+                "hillshade-accent-color": "#9d8065",
+              },
+            },
+            firstSymbol,
+          );
+          map.setTerrain({ source: terrainSource, exaggeration: 1.25 });
+          map.addSource("workout-route", {
+            type: "geojson",
+            data: {
+              type: "Feature",
+              properties: {},
+              geometry: { type: "LineString", coordinates },
+            },
+          });
+          map.addLayer({
+            id: "workout-route-shadow",
+            type: "line",
+            source: "workout-route",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#fbf8f1", "line-width": 9 },
+          });
+          map.addLayer({
+            id: "workout-route-line",
+            type: "line",
+            source: "workout-route",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#8b4b2b", "line-width": 5 },
+          });
+          map.addSource("workout-endpoints", {
+            type: "geojson",
+            data: {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { kind: "start" },
+                  geometry: { type: "Point", coordinates: coordinates[0] },
+                },
+                {
+                  type: "Feature",
+                  properties: { kind: "finish" },
+                  geometry: { type: "Point", coordinates: coordinates.at(-1)! },
+                },
+              ],
+            },
+          });
+          map.addLayer({
+            id: "workout-endpoints",
+            type: "circle",
+            source: "workout-endpoints",
+            paint: {
+              "circle-radius": 7,
+              "circle-color": [
+                "match",
+                ["get", "kind"],
+                "start",
+                "#658750",
+                "#8b4b2b",
+              ],
+              "circle-stroke-color": "#fbf8f1",
+              "circle-stroke-width": 3,
+            },
+          });
+          setMapReady(true);
+        });
+      })
+      .catch(() => setMapReady(false));
+
+    return () => {
+      cancelled = true;
+      map?.remove();
+      setMapReady(false);
+    };
+  }, [route]);
 
   if (!route) return null;
   const start = route.points[0];
@@ -476,7 +619,7 @@ function RouteMap({ samples }: { samples: Sample[] }) {
       <h2>Route</h2>
       <div className="route-map-shell">
         <svg
-          className="route-map"
+          className={`route-map route-map-fallback${mapReady ? " is-hidden" : ""}`}
           viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
           role="img"
           aria-label="Map of the recorded workout route"
@@ -497,9 +640,20 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           <circle cx={start.x} cy={start.y} r="10" className="route-start" />
           <circle cx={finish.x} cy={finish.y} r="10" className="route-finish" />
         </svg>
+        <div
+          ref={mapContainer}
+          className={`terrain-route-map${mapReady ? " is-ready" : ""}`}
+          aria-label="Interactive topographic map of the recorded workout route"
+        />
         <div className="route-legend" aria-hidden="true">
-          <span><i className="route-start" />Start</span>
-          <span><i className="route-finish" />Finish</span>
+          <span>
+            <i className="route-start" />
+            Start
+          </span>
+          <span>
+            <i className="route-finish" />
+            Finish
+          </span>
         </div>
       </div>
     </section>

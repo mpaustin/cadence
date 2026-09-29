@@ -793,7 +793,9 @@ tbody tr:hover {
 }
 .route-section h2 {
   margin: 0 0 14px;
-  font: 800 18px/1.2 Manrope, sans-serif;
+  font:
+    800 18px/1.2 Manrope,
+    sans-serif;
   letter-spacing: -0.025em;
 }
 .route-map-shell {
@@ -802,6 +804,22 @@ tbody tr:hover {
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 13px;
+}
+.terrain-route-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.terrain-route-map.is-ready {
+  opacity: 1;
+}
+.route-map-fallback {
+  transition: opacity 180ms ease;
+}
+.route-map-fallback.is-hidden {
+  opacity: 0;
 }
 .route-map {
   display: block;
@@ -853,6 +871,7 @@ tbody tr:hover {
   border-radius: 8px;
   color: var(--muted);
   font-size: 11px;
+  z-index: 2;
 }
 .route-legend span {
   display: inline-flex;
@@ -863,6 +882,22 @@ tbody tr:hover {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+.terrain-route-map .maplibregl-ctrl-group {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+}
+.terrain-route-map .maplibregl-ctrl-group button {
+  background-color: color-mix(in srgb, var(--surface) 94%, transparent);
+}
+.terrain-route-map .maplibregl-ctrl-attrib {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+.terrain-route-map .maplibregl-ctrl-attrib a {
+  color: var(--accent);
 }
 @media (max-width: 750px) {
   .detail-main {
