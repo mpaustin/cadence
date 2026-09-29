@@ -14,6 +14,11 @@ app.mount(
 )
 
 
+@app.get("/favicon.png", include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(frontend_dir / "favicon.png", media_type="image/png")
+
+
 @app.get("/", include_in_schema=False)
 @app.get("/{path:path}", include_in_schema=False)
 def frontend(path: str = "") -> FileResponse:
