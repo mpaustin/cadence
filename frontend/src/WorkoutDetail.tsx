@@ -533,7 +533,7 @@ export default function WorkoutDetail({
         },
         powerLoad != null && {
           label: "Power load",
-          value: `${formatted(powerLoad, 1)} pts${powerLoadIsEstimated ? " (est)" : ""}`,
+          value: `${formatted(powerLoad, 1)}%${powerLoadIsEstimated ? " (est)" : ""}`,
         },
         workout.avg_cadence_rpm != null && {
           label: "Avg cadence",

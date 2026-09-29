@@ -63,7 +63,7 @@ test("averages available curve samples including zero-watt coasting", () => {
   assert.equal(averageEstimatedPower([{}, {}]), null);
 });
 
-test("anchors power load at 100 points for one hour at FTP", () => {
+test("anchors power load at 100% for one hour at FTP", () => {
   const samples = Array.from({ length: 3600 }, (_, t) => ({ t, power: 244 }));
   assert.equal(calculatePowerLoad(samples, 244), 100);
 });

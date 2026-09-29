@@ -33,7 +33,7 @@ type PowerLoadSample = {
 
 /**
  * Duration-weighted intensity with a 30-second rolling power average.
- * One hour at FTP scores 100 points.
+ * One hour at FTP is 100% power load.
  */
 export function calculatePowerLoad(
   samples: PowerLoadSample[],
