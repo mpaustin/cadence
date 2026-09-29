@@ -44,6 +44,12 @@ Open http://localhost:5173. The frontend's Vite proxy forwards `/api` to FastAPI
 
 `VITE_SIGNUPS_ENABLED=false` in the root `.env` hides account creation in the app and sets `auth.enable_signup` in `supabase/config.toml`. Supabase also rejects direct signup requests when this setting is disabled. To change it, update that one env var, run `supabase config push` from the repository root to apply it to the linked project, and restart the Vite dev server (or rebuild the frontend). Existing users can still sign in. Keep this flag set to `false` while the app is private.
 
+## Deploy to Vercel
+
+The Vercel project builds the React app from `frontend/` and runs FastAPI from `api/index.py`. Browser and API requests share one origin. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SIGNUPS_ENABLED`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in Vercel. The hosted API uses each signed-in user's token and Supabase row-level security; it does not receive the service-role key. GarminDB and the scheduled sync continue running locally with the service-role key in `backend/.env`, writing workouts to the same hosted Supabase project consumed by the deployed app.
+
+Production: https://cadence-five-rho.vercel.app
+
 ## Connect GarminDB
 
 1. Sign in with the existing Supabase account. Copy the **account ID** from the Garmin status card.

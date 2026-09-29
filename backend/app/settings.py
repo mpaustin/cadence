@@ -10,7 +10,8 @@ class Settings(BaseSettings):
 
     supabase_url: str
     supabase_publishable_key: str
-    supabase_service_role_key: str
+    # Required by the local Garmin ingestion worker, but not by the hosted API.
+    supabase_service_role_key: str = ""
     garmin_owner_user_id: str = ""
     garmin_db_path: str = "~/HealthData/DBs/garmin_activities.db"
     garmin_fit_dir: str = "~/HealthData/FitFiles/Activities"
