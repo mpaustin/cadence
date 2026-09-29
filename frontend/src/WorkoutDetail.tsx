@@ -20,7 +20,9 @@ type MetricKey =
   | "altitude_m"
   | "grade_pct"
   | "temperature_c";
-type Sample = { t: number } & Partial<Record<MetricKey, number>>;
+type Sample = { t: number; latitude?: number; longitude?: number } & Partial<
+  Record<MetricKey, number>
+>;
 type Workout = {
   id: string;
   started_at: string;
@@ -409,6 +411,101 @@ function MetricChart({
   );
 }
 
+const MAP_WIDTH = 1000;
+const MAP_HEIGHT = 460;
+const MAP_PADDING = 34;
+
+function RouteMap({ samples }: { samples: Sample[] }) {
+  const route = useMemo(() => {
+    const coordinates = samples
+      .filter(
+        (sample) =>
+          sample.latitude != null &&
+          sample.longitude != null &&
+          Number.isFinite(sample.latitude) &&
+          Number.isFinite(sample.longitude) &&
+          Math.abs(sample.latitude) <= 90 &&
+          Math.abs(sample.longitude) <= 180,
+      )
+      .map((sample) => ({
+        latitude: sample.latitude!,
+        longitude: sample.longitude!,
+      }));
+    if (coordinates.length < 2) return null;
+
+    const meanLatitude =
+      coordinates.reduce((sum, point) => sum + point.latitude, 0) /
+      coordinates.length;
+    const longitudeScale = Math.cos((meanLatitude * Math.PI) / 180);
+    const projected = coordinates.map((point) => ({
+      x: point.longitude * longitudeScale,
+      y: point.latitude,
+    }));
+    const xs = projected.map((point) => point.x);
+    const ys = projected.map((point) => point.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const spanX = Math.max(maxX - minX, 0.000001);
+    const spanY = Math.max(maxY - minY, 0.000001);
+    const scale = Math.min(
+      (MAP_WIDTH - MAP_PADDING * 2) / spanX,
+      (MAP_HEIGHT - MAP_PADDING * 2) / spanY,
+    );
+    const offsetX = (MAP_WIDTH - spanX * scale) / 2;
+    const offsetY = (MAP_HEIGHT - spanY * scale) / 2;
+    const points = projected.map((point) => ({
+      x: offsetX + (point.x - minX) * scale,
+      y: MAP_HEIGHT - (offsetY + (point.y - minY) * scale),
+    }));
+    const path = points
+      .map(
+        (point, index) =>
+          `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`,
+      )
+      .join(" ");
+    return { points, path };
+  }, [samples]);
+
+  if (!route) return null;
+  const start = route.points[0];
+  const finish = route.points.at(-1)!;
+  return (
+    <section className="route-section" aria-label="Workout route">
+      <h2>Route</h2>
+      <div className="route-map-shell">
+        <svg
+          className="route-map"
+          viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
+          role="img"
+          aria-label="Map of the recorded workout route"
+        >
+          <defs>
+            <pattern
+              id="route-grid"
+              width="50"
+              height="50"
+              patternUnits="userSpaceOnUse"
+            >
+              <path d="M 50 0 L 0 0 0 50" className="route-grid-line" />
+            </pattern>
+          </defs>
+          <rect width={MAP_WIDTH} height={MAP_HEIGHT} fill="url(#route-grid)" />
+          <path d={route.path} className="route-line-shadow" />
+          <path d={route.path} className="route-line" />
+          <circle cx={start.x} cy={start.y} r="10" className="route-start" />
+          <circle cx={finish.x} cy={finish.y} r="10" className="route-finish" />
+        </svg>
+        <div className="route-legend" aria-hidden="true">
+          <span><i className="route-start" />Start</span>
+          <span><i className="route-finish" />Finish</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function WorkoutDetail({
   session,
   workoutId,
@@ -700,6 +797,7 @@ export default function WorkoutDetail({
                 </p>
               )}
             </section>
+            <RouteMap samples={samples} />
           </>
         )}
       </main>

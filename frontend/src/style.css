@@ -788,6 +788,82 @@ tbody tr:hover {
   line-height: 1.5;
   margin: 12px 0 0;
 }
+.route-section {
+  margin-top: 36px;
+}
+.route-section h2 {
+  margin: 0 0 14px;
+  font: 800 18px/1.2 Manrope, sans-serif;
+  letter-spacing: -0.025em;
+}
+.route-map-shell {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+}
+.route-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 320px;
+  max-height: 520px;
+}
+.route-grid-line {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.route-line-shadow,
+.route-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.route-line-shadow {
+  stroke: var(--surface);
+  stroke-width: 10;
+}
+.route-line {
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+.route-map circle {
+  stroke: var(--surface);
+  stroke-width: 4;
+}
+.route-start {
+  fill: #658750;
+  background: #658750;
+}
+.route-finish {
+  fill: var(--accent);
+  background: var(--accent);
+}
+.route-legend {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  gap: 14px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.route-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.route-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
 @media (max-width: 750px) {
   .detail-main {
     width: calc(100% - 36px);
@@ -811,5 +887,8 @@ tbody tr:hover {
   }
   .chart-shell {
     padding: 18px;
+  }
+  .route-map {
+    min-height: 260px;
   }
 }

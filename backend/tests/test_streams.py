@@ -11,7 +11,9 @@ def test_fit_stream_supports_power_and_cadence_when_recorded(monkeypatch):
     records = [
         SimpleNamespace(fields={"timestamp": start, "heart_rate": 140.0,
                                 "power": 210, "cadence": 84, "speed": 36.0,
-                                "altitude": 220, "temperature": 20}),
+                                "altitude": 220, "temperature": 20,
+                                "position_lat": 30.2528884448,
+                                "position_long": -97.7631877083}),
         SimpleNamespace(fields={"timestamp": start + timedelta(seconds=1),
                                 "heart_rate": None, "power": 0, "cadence": None,
                                 "speed": 0}),
@@ -22,7 +24,8 @@ def test_fit_stream_supports_power_and_cadence_when_recorded(monkeypatch):
     samples = _fit_samples(Path("unused.fit"), start, 10)
     assert samples[0] == {"t": 0, "hr": 140.0, "power": 210.0,
                           "speed_mps": 10.0, "cadence": 84.0,
-                          "altitude_m": 220.0, "temperature_c": 20.0}
+                          "altitude_m": 220.0, "temperature_c": 20.0,
+                          "latitude": 30.252888, "longitude": -97.763188}
     assert samples[1] == {"t": 1, "power": 0.0, "speed_mps": 0.0}
     assert average_metric(samples, "power") == 105
     assert average_metric(samples, "cadence") == 84

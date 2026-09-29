@@ -28,7 +28,8 @@ def _sample(timestamp: datetime, start: datetime, elapsed_time_s: int | None,
         return None
     sample: dict = {"t": elapsed}
     for key, value in metrics.items():
-        clean = _number(value, 3 if key == "speed_mps" else 1)
+        digits = 6 if key in {"latitude", "longitude"} else 3 if key == "speed_mps" else 1
+        clean = _number(value, digits)
         if clean is not None:
             sample[key] = clean
     return sample if len(sample) > 1 else None
@@ -101,6 +102,8 @@ def _fit_samples(path: Path, start: datetime, elapsed_time_s: int | None) -> lis
             cadence=fields.get("cadence"),
             altitude_m=fields.get("altitude"),
             temperature_c=fields.get("temperature"),
+            latitude=fields.get("position_lat"),
+            longitude=fields.get("position_long"),
         )
         if sample is not None:
             samples.append(sample)
