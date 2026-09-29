@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { api } from "./api";
 import { formatMovingTime } from "./format";
+import { detectRepeatedIntervals } from "./intervalDetection";
 import {
   averageEstimatedPower,
   calculatePowerLoad,
@@ -21,9 +22,12 @@ type MetricKey =
   | "altitude_m"
   | "grade_pct"
   | "temperature_c";
-type Sample = { t: number; latitude?: number; longitude?: number } & Partial<
-  Record<MetricKey, number>
->;
+type Sample = {
+  t: number;
+  latitude?: number;
+  longitude?: number;
+  distance_m?: number;
+} & Partial<Record<MetricKey, number>>;
 type Workout = {
   id: string;
   started_at: string;
@@ -419,6 +423,7 @@ const MAP_PADDING = 34;
 function RouteMap({ samples }: { samples: Sample[] }) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const [mapReady, setMapReady] = useState(false);
+  const intervals = useMemo(() => detectRepeatedIntervals(samples), [samples]);
   const route = useMemo(() => {
     const coordinates = samples
       .filter(
@@ -568,6 +573,36 @@ function RouteMap({ samples }: { samples: Sample[] }) {
             layout: { "line-cap": "round", "line-join": "round" },
             paint: { "line-color": "#8b4b2b", "line-width": 5 },
           });
+          if (intervals.length) {
+            map.addSource("detected-intervals", {
+              type: "geojson",
+              data: {
+                type: "FeatureCollection",
+                features: intervals.map((interval, index) => ({
+                  type: "Feature",
+                  properties: { interval: index + 1 },
+                  geometry: {
+                    type: "LineString",
+                    coordinates: interval.coordinates,
+                  },
+                })),
+              },
+            });
+            map.addLayer({
+              id: "detected-intervals-shadow",
+              type: "line",
+              source: "detected-intervals",
+              layout: { "line-cap": "round", "line-join": "round" },
+              paint: { "line-color": "#fbf8f1", "line-width": 11 },
+            });
+            map.addLayer({
+              id: "detected-intervals-line",
+              type: "line",
+              source: "detected-intervals",
+              layout: { "line-cap": "round", "line-join": "round" },
+              paint: { "line-color": "#d75d58", "line-width": 6 },
+            });
+          }
           const gradePoints = route.coordinates.filter(
             (point) => point.grade_pct != null,
           );
@@ -675,7 +710,7 @@ function RouteMap({ samples }: { samples: Sample[] }) {
       map?.remove();
       setMapReady(false);
     };
-  }, [route]);
+  }, [route, intervals]);
 
   if (!route) return null;
   const start = route.points[0];
@@ -712,6 +747,12 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           aria-label="Interactive topographic map of the recorded workout route"
         />
         <div className="route-legend" aria-hidden="true">
+          {intervals.length > 0 && (
+            <span>
+              <i className="route-interval" />
+              Intervals
+            </span>
+          )}
           <span>
             <i className="route-start" />
             Start
@@ -731,6 +772,52 @@ function RouteMap({ samples }: { samples: Sample[] }) {
         {" · "}
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
       </div>
+      {intervals.length > 0 && (
+        <section className="detected-intervals" aria-label="Detected intervals">
+          <div className="detected-intervals-heading">
+            <h3>Detected intervals</h3>
+            <span>{intervals.length}</span>
+          </div>
+          <div className="detected-intervals-table-shell">
+            <table>
+              <thead>
+                <tr>
+                  <th>Interval</th>
+                  <th>Start</th>
+                  <th>Duration</th>
+                  <th>Distance</th>
+                  <th>Avg grade</th>
+                  <th>Avg heart rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {intervals.map((interval, index) => (
+                  <tr key={`${interval.startT}-${interval.endT}`}>
+                    <td>{index + 1}</td>
+                    <td>{chartTime(interval.startT)}</td>
+                    <td>{chartTime(interval.durationS)}</td>
+                    <td>
+                      {interval.distanceM == null
+                        ? "—"
+                        : `${formatted(interval.distanceM / 1609.344, 2)} mi`}
+                    </td>
+                    <td>
+                      {interval.avgGradePct == null
+                        ? "—"
+                        : `${formatted(interval.avgGradePct, 1)}%`}
+                    </td>
+                    <td>
+                      {interval.avgHeartRateBpm == null
+                        ? "—"
+                        : `${formatted(interval.avgHeartRateBpm, 0)} bpm`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </section>
   );
 }

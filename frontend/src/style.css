@@ -883,6 +883,12 @@ tbody tr:hover {
   height: 8px;
   border-radius: 50%;
 }
+.route-legend .route-interval {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: #d75d58;
+}
 .terrain-route-map .maplibregl-ctrl-group {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -921,6 +927,66 @@ tbody tr:hover {
 }
 .route-attribution a:hover {
   text-decoration: underline;
+}
+.detected-intervals {
+  margin-top: 26px;
+}
+.detected-intervals-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.detected-intervals-heading h3 {
+  margin: 0;
+  font:
+    800 16px/1.2 Manrope,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.detected-intervals-heading span {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.detected-intervals-table-shell {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.detected-intervals table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.detected-intervals th,
+.detected-intervals td {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+.detected-intervals th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.detected-intervals td:first-child {
+  color: #d75d58;
+  font-weight: 800;
+}
+.detected-intervals tbody tr:last-child td {
+  border-bottom: 0;
 }
 @media (max-width: 750px) {
   .detail-main {
