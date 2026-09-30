@@ -48,6 +48,18 @@ const feet = (value: number | null) =>
   value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
 const signupsEnabled = import.meta.env.VITE_SIGNUPS_ENABLED === "true";
 
+function ComputedValueSpinner() {
+  return (
+    <span
+      className="computed-value-loading"
+      role="status"
+      aria-label="Calculating"
+    >
+      <span className="loading-spinner" aria-hidden="true" />
+    </span>
+  );
+}
+
 function AuthScreen() {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -460,11 +472,13 @@ function Dashboard({
                         </a>
                       </td>
                       <td>
-                        {powerLoads[workout.id]?.value != null
-                          ? `${powerLoads[workout.id].value!.toFixed(1)}%${powerLoads[workout.id].estimated ? " (est)" : ""}`
-                          : estimatingPower
-                            ? "…"
-                            : "—"}
+                        {powerLoads[workout.id]?.value != null ? (
+                          `${powerLoads[workout.id].value!.toFixed(1)}%${powerLoads[workout.id].estimated ? " (est)" : ""}`
+                        ) : !(workout.id in powerLoads) && estimatingPower ? (
+                          <ComputedValueSpinner />
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td>{miles(workout.distance_m)}</td>
                       <td>{formatMovingTime(workout.moving_time_s)}</td>
@@ -475,13 +489,16 @@ function Dashboard({
                           : `${workout.avg_heart_rate_bpm} bpm`}
                       </td>
                       <td>
-                        {workout.avg_power_w != null
-                          ? `${workout.avg_power_w} W`
-                          : estimatedPower[workout.id] != null
-                            ? `${estimatedPower[workout.id]} W (est)`
-                            : estimatingPower
-                              ? "…"
-                              : "—"}
+                        {workout.avg_power_w != null ? (
+                          `${workout.avg_power_w} W`
+                        ) : estimatedPower[workout.id] != null ? (
+                          `${estimatedPower[workout.id]} W (est)`
+                        ) : !(workout.id in estimatedPower) &&
+                          estimatingPower ? (
+                          <ComputedValueSpinner />
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     </tr>
                   ))}
