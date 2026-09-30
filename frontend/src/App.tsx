@@ -7,6 +7,7 @@ import WorkoutDetail from "./WorkoutDetail";
 import FtpModal, { type FtpRecord } from "./FtpModal";
 import {
   averageEstimatedPower,
+  calculatePowerLoad,
   estimateRoadPowerSamples,
   type RoadPowerSettings,
 } from "./roadPowerEstimate";
@@ -37,7 +38,9 @@ type PowerStream = {
   speed_mps?: number;
   grade_pct?: number;
   power?: number;
+  estimated_power_w?: number;
 };
+type ListedPowerLoad = { value: number | null; estimated: boolean };
 
 const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
@@ -162,6 +165,9 @@ function Dashboard({
   const [estimatedPower, setEstimatedPower] = useState<
     Record<string, number | null>
   >({});
+  const [powerLoads, setPowerLoads] = useState<Record<string, ListedPowerLoad>>(
+    {},
+  );
   const [estimatingPower, setEstimatingPower] = useState(true);
   const [powerError, setPowerError] = useState(false);
 
@@ -217,17 +223,17 @@ function Dashboard({
     const listedWorkouts = workouts;
     if (!listedWorkouts) {
       setEstimatedPower({});
+      setPowerLoads({});
       setEstimatingPower(false);
       setPowerError(false);
       return;
     }
     let cancelled = false;
     setEstimatedPower({});
+    setPowerLoads({});
     setEstimatingPower(true);
     setPowerError(false);
-    const candidates = listedWorkouts.items.filter(
-      (workout) => workout.avg_power_w == null,
-    );
+    const candidates = listedWorkouts.items;
 
     async function estimateListedWorkouts() {
       try {
@@ -239,26 +245,55 @@ function Dashboard({
               const detail = await api<{
                 samples: PowerStream[];
                 power_settings: RoadPowerSettings | null;
+                ftp: { ftp_watts: number } | null;
               }>(`/api/workouts/${workout.id}`, session.access_token);
-              const average = detail.power_settings
-                ? averageEstimatedPower(
-                    estimateRoadPowerSamples(
+              const hasMeasuredPower = detail.samples.some(
+                (sample) =>
+                  sample.power != null && Number.isFinite(sample.power),
+              );
+              const powerSamples =
+                !hasMeasuredPower && detail.power_settings
+                  ? estimateRoadPowerSamples(
                       detail.samples,
                       detail.power_settings,
-                    ),
-                  )
+                    )
+                  : detail.samples;
+              const average =
+                workout.avg_power_w == null && detail.power_settings
+                  ? averageEstimatedPower(powerSamples)
+                  : null;
+              const load = detail.ftp
+                ? calculatePowerLoad(powerSamples, detail.ftp.ftp_watts)
                 : null;
-              if (!cancelled)
+              if (!cancelled) {
                 setEstimatedPower((current) => ({
                   ...current,
                   [workout.id]: average,
                 }));
+                setPowerLoads((current) => ({
+                  ...current,
+                  [workout.id]: {
+                    value: load,
+                    estimated:
+                      !hasMeasuredPower &&
+                      powerSamples.some(
+                        (sample) =>
+                          sample.estimated_power_w != null &&
+                          Number.isFinite(sample.estimated_power_w),
+                      ),
+                  },
+                }));
+              }
             } catch {
               if (!cancelled) {
                 setPowerError(true);
                 setEstimatedPower((current) => ({
                   ...current,
                   [workout.id]: null,
+                }));
+                setPowerLoads((current) => ({
+                  ...current,
+                  [workout.id]: { value: null, estimated: false },
                 }));
               }
             }
@@ -360,7 +395,7 @@ function Dashboard({
                 <tr>
                   <th>Date</th>
                   <th>Workout</th>
-                  <th>Type</th>
+                  <th>Power load</th>
                   <th>Distance</th>
                   <th>Moving</th>
                   <th>Elevation</th>
@@ -425,9 +460,11 @@ function Dashboard({
                         </a>
                       </td>
                       <td>
-                        <span className="type-tag">
-                          {workout.activity_type}
-                        </span>
+                        {powerLoads[workout.id]?.value != null
+                          ? `${powerLoads[workout.id].value!.toFixed(1)}%${powerLoads[workout.id].estimated ? " (est)" : ""}`
+                          : estimatingPower
+                            ? "…"
+                            : "—"}
                       </td>
                       <td>{miles(workout.distance_m)}</td>
                       <td>{formatMovingTime(workout.moving_time_s)}</td>
