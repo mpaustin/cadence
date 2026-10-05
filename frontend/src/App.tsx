@@ -60,6 +60,18 @@ function ComputedValueSpinner() {
   );
 }
 
+function WorkoutTableSkeleton() {
+  return Array.from({ length: 6 }, (_, row) => (
+    <tr className="workout-skeleton-row" aria-hidden="true" key={row}>
+      {Array.from({ length: 8 }, (_, column) => (
+        <td key={column}>
+          <span className="workout-skeleton-bar" />
+        </td>
+      ))}
+    </tr>
+  ));
+}
+
 function AuthScreen() {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -415,17 +427,8 @@ function Dashboard({
                   <th>Avg power</th>
                 </tr>
               </thead>
-              <tbody>
-                {loadingWorkouts && (
-                  <tr>
-                    <td colSpan={8} className="loading-cell">
-                      <span className="workout-loading" role="status">
-                        <span className="loading-spinner" aria-hidden="true" />
-                        Loading workouts…
-                      </span>
-                    </td>
-                  </tr>
-                )}
+              <tbody aria-busy={loadingWorkouts}>
+                {loadingWorkouts && <WorkoutTableSkeleton />}
                 {!loadingWorkouts &&
                   workouts?.items.map((workout) => (
                     <tr

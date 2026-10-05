@@ -451,16 +451,48 @@ tbody tr:hover {
   font-size: 11px;
   text-transform: capitalize;
 }
-.loading-cell {
-  height: 150px;
-  text-align: center;
+.workout-skeleton-row:hover {
+  background: transparent;
 }
-.workout-loading {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
+.workout-skeleton-bar {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(
+    100deg,
+    var(--surface-muted) 18%,
+    var(--border) 42%,
+    var(--surface-muted) 66%
+  );
+  background-size: 220% 100%;
+  animation: workout-skeleton-shimmer 1.25s ease-in-out infinite;
+}
+.workout-skeleton-row td:nth-child(1) .workout-skeleton-bar {
+  width: 82%;
+}
+.workout-skeleton-row td:nth-child(2) .workout-skeleton-bar {
+  width: 92%;
+}
+.workout-skeleton-row td:nth-child(3) .workout-skeleton-bar,
+.workout-skeleton-row td:nth-child(7) .workout-skeleton-bar {
+  width: 66%;
+}
+.workout-skeleton-row td:nth-child(4) .workout-skeleton-bar,
+.workout-skeleton-row td:nth-child(6) .workout-skeleton-bar {
+  width: 74%;
+}
+.workout-skeleton-row td:nth-child(5) .workout-skeleton-bar,
+.workout-skeleton-row td:nth-child(8) .workout-skeleton-bar {
+  width: 58%;
+}
+@keyframes workout-skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 .loading-spinner {
   width: 16px;
@@ -487,6 +519,7 @@ tbody tr:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .workout-skeleton-bar,
   .loading-spinner {
     animation: none;
   }
