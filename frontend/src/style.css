@@ -631,25 +631,22 @@ tbody tr:hover {
   flex: none;
 }
 .stat-panel {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
 }
-.stat-row {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-}
-.stat-row + .stat-row {
-  border-top: 1px solid var(--border);
-}
 .stat-item {
   min-width: 0;
   padding: 20px 22px;
 }
-.stat-item + .stat-item {
+.stat-item:not(:nth-child(5n + 1)) {
   border-left: 1px solid var(--border);
+}
+.stat-item:nth-child(n + 6) {
+  border-top: 1px solid var(--border);
 }
 .stat-item > span {
   display: block;
@@ -1105,32 +1102,56 @@ tbody tr:hover {
     width: calc(100% - 36px);
   }
   .detail-heading {
-    align-items: flex-start;
-    flex-direction: column;
+    margin-bottom: 22px;
   }
-  .stat-row {
+  .detail-heading .type-tag {
+    display: none;
+  }
+  .stat-panel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
   }
-  .stat-item {
-    padding: 17px;
-    border-bottom: 1px solid var(--border);
-  }
-  .stat-item + .stat-item {
+  .stat-panel .stat-item {
+    padding: 15px 16px;
+    border-top: 0;
     border-left: 0;
   }
-  .stat-item:nth-child(even) {
+  .stat-panel .stat-item:nth-child(even) {
     border-left: 1px solid var(--border);
   }
-  .stat-row:last-child .stat-item:nth-last-child(-n + 2) {
-    border-bottom: 0;
+  .stat-panel .stat-item:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+  .stat-panel .stat-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .stat-value strong {
     font-size: 20px;
   }
+  .metric-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric-option {
+    min-width: 0;
+    padding: 10px 11px;
+    white-space: nowrap;
+  }
+  .estimate-settings {
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin-left: 0;
+  }
   .chart-shell {
-    padding: 18px;
+    overflow-x: hidden;
+    padding: 16px 12px 8px;
+  }
+  .chart-head,
+  .chart-readouts,
+  .metric-chart {
+    min-width: 0;
+  }
+  .chart-readout {
+    flex: 1 1 180px;
   }
   .heart-rate-zones {
     padding: 18px;

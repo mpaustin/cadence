@@ -1170,20 +1170,13 @@ export default function WorkoutDetail({
               <span className="type-tag">{workout.activity_type}</span>
             </div>
             <section className="stat-panel" aria-label="Workout statistics">
-              {[primaryStats, secondaryStats].map((row, rowIndex) => (
-                <div
-                  className={`stat-row stat-row-${rowIndex + 1}`}
-                  key={rowIndex}
-                >
-                  {row.map((stat) => (
-                    <div className="stat-item" key={stat.label}>
-                      <span>{stat.label}</span>
-                      <div className="stat-value">
-                        <strong>{stat.value}</strong>
-                        {stat.estimated && <small>EST</small>}
-                      </div>
-                    </div>
-                  ))}
+              {[...primaryStats, ...secondaryStats].map((stat) => (
+                <div className="stat-item" key={stat.label}>
+                  <span>{stat.label}</span>
+                  <div className="stat-value">
+                    <strong>{stat.value}</strong>
+                    {stat.estimated && <small>EST</small>}
+                  </div>
                 </div>
               ))}
             </section>
