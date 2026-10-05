@@ -18,7 +18,7 @@ def main() -> None:
     if not config.is_file():
         raise SystemExit("Configure backend/.env before installing the schedule")
 
-    interval_hours = get_settings().garmin_sync_interval_hours
+    interval_minutes = get_settings().garmin_sync_interval_minutes
     agent = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
     agent.parent.mkdir(parents=True, exist_ok=True)
     logs = backend / "logs"
@@ -27,7 +27,7 @@ def main() -> None:
         "Label": LABEL,
         "ProgramArguments": [sys.executable, "-m", "app.sync"],
         "WorkingDirectory": str(backend),
-        "StartInterval": interval_hours * 3600,
+        "StartInterval": interval_minutes * 60,
         "RunAtLoad": False,
         "StandardOutPath": str(logs / "sync.log"),
         "StandardErrorPath": str(logs / "sync-error.log"),
@@ -44,7 +44,7 @@ def main() -> None:
     with agent.open("wb") as handle:
         plistlib.dump(data, handle)
     subprocess.run(["launchctl", "bootstrap", domain, str(agent)], check=True)
-    print(f"Installed {agent}; syncing every {interval_hours} hours while logged in")
+    print(f"Installed {agent}; syncing every {interval_minutes} minutes while logged in")
 
 
 if __name__ == "__main__":
