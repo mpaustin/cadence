@@ -19,6 +19,11 @@ def favicon() -> FileResponse:
     return FileResponse(frontend_dir / "favicon.png", media_type="image/png")
 
 
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def apple_touch_icon() -> FileResponse:
+    return FileResponse(frontend_dir / "apple-touch-icon.png", media_type="image/png")
+
+
 @app.get("/", include_in_schema=False)
 @app.get("/{path:path}", include_in_schema=False)
 def frontend(path: str = "") -> FileResponse:
