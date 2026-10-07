@@ -414,7 +414,7 @@ function Dashboard({
             </p>
           )}
           <div className="table-wrap">
-            <table>
+            <table className="workout-table">
               <thead>
                 <tr>
                   <th>Date</th>

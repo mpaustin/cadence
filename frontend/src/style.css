@@ -429,6 +429,11 @@ td {
   color: var(--ink-secondary);
   white-space: nowrap;
 }
+.workout-table th:not(:nth-child(2)),
+.workout-table td:not(:nth-child(2)):not(.empty-state) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 tbody tr:hover {
   background: var(--surface-muted);
 }
@@ -485,6 +490,9 @@ tbody tr:hover {
 .workout-skeleton-row td:nth-child(5) .workout-skeleton-bar,
 .workout-skeleton-row td:nth-child(8) .workout-skeleton-bar {
   width: 58%;
+}
+.workout-skeleton-row td:not(:nth-child(2)) .workout-skeleton-bar {
+  margin-left: auto;
 }
 @keyframes workout-skeleton-shimmer {
   from {
