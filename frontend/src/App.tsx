@@ -561,6 +561,9 @@ export default function App() {
   const [startupError, setStartupError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
   useEffect(() => {
+    if (!loading) window.dispatchEvent(new Event("cadence:ready"));
+  }, [loading]);
+  useEffect(() => {
     const updatePath = () => setPathname(window.location.pathname);
     window.addEventListener("popstate", updatePath);
     return () => window.removeEventListener("popstate", updatePath);

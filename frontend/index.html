@@ -28,6 +28,35 @@
         border-radius: 50%;
         animation: boot-spin 0.8s linear infinite;
       }
+      .boot-error {
+        width: min(420px, calc(100% - 40px));
+        min-height: 100vh;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        color: #26251e;
+        font-family: system-ui, sans-serif;
+      }
+      .boot-error h1 {
+        margin: 0;
+        font-size: 30px;
+      }
+      .boot-error p {
+        margin: 12px 0 20px;
+        color: #71695d;
+        line-height: 1.5;
+      }
+      .boot-error button {
+        padding: 14px 18px;
+        border: 0;
+        border-radius: 9px;
+        background: #302b24;
+        color: #fbf8f1;
+        font:
+          700 15px system-ui,
+          sans-serif;
+      }
       @keyframes boot-spin {
         to {
           transform: rotate(360deg);
@@ -46,6 +75,50 @@
         <span aria-hidden="true"></span>
       </div>
     </div>
+    <script>
+      (() => {
+        const refreshParameter = "_cadence_refresh";
+        const clearRefreshMarker = () => {
+          window.clearTimeout(watchdog);
+          const url = new URL(window.location.href);
+          if (!url.searchParams.has(refreshParameter)) return;
+          url.searchParams.delete(refreshParameter);
+          window.history.replaceState(
+            window.history.state,
+            "",
+            `${url.pathname}${url.search}${url.hash}`,
+          );
+        };
+        window.addEventListener("cadence:ready", clearRefreshMarker, {
+          once: true,
+        });
+        const watchdog = window.setTimeout(() => {
+          const stalled = document.querySelector(".boot-loader, .loading");
+          if (!stalled) {
+            clearRefreshMarker();
+            return;
+          }
+          const url = new URL(window.location.href);
+          if (!url.searchParams.has(refreshParameter)) {
+            url.searchParams.set(refreshParameter, Date.now().toString());
+            window.location.replace(url.toString());
+            return;
+          }
+          const root = document.getElementById("root");
+          if (!root) return;
+          root.innerHTML = `
+            <main class="boot-error" role="alert">
+              <h1>Cadence couldn’t open</h1>
+              <p>The app refreshed once but still could not finish loading.</p>
+              <button type="button">Try again</button>
+            </main>`;
+          root.querySelector("button")?.addEventListener("click", () => {
+            url.searchParams.set(refreshParameter, Date.now().toString());
+            window.location.replace(url.toString());
+          });
+        }, 12_000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
