@@ -544,6 +544,76 @@ const MAP_WIDTH = 1000;
 const MAP_HEIGHT = 460;
 const MAP_PADDING = 34;
 
+function elevationColor(ratio: number) {
+  const low = [79, 138, 91];
+  const middle = [215, 165, 59];
+  const high = [199, 80, 63];
+  const start = ratio <= 0.5 ? low : middle;
+  const end = ratio <= 0.5 ? middle : high;
+  const progress = ratio <= 0.5 ? ratio * 2 : (ratio - 0.5) * 2;
+  return `rgb(${start.map((value, index) => Math.round(value + (end[index] - value) * progress)).join(", ")})`;
+}
+
+function routeElevationGradient(
+  coordinates: Array<{
+    latitude: number;
+    longitude: number;
+    altitude_m: number | null;
+  }>,
+  range: { minM: number; maxM: number },
+) {
+  const firstElevation = coordinates.find(
+    (point) => point.altitude_m != null,
+  )!.altitude_m!;
+  let lastElevation = firstElevation;
+  const elevations = coordinates.map((point) => {
+    if (point.altitude_m != null) lastElevation = point.altitude_m;
+    return lastElevation;
+  });
+  const cumulativeDistance = [0];
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const previous = coordinates[index - 1];
+    const point = coordinates[index];
+    const latitudeScale = 111_320;
+    const longitudeScale =
+      latitudeScale *
+      Math.cos((((previous.latitude + point.latitude) / 2) * Math.PI) / 180);
+    const x = (point.longitude - previous.longitude) * longitudeScale;
+    const y = (point.latitude - previous.latitude) * latitudeScale;
+    cumulativeDistance.push(cumulativeDistance[index - 1] + Math.hypot(x, y));
+  }
+  const totalDistance = cumulativeDistance.at(-1)!;
+  const step = Math.max(1, Math.ceil((coordinates.length - 1) / 160));
+  const indices = Array.from(
+    { length: Math.ceil((coordinates.length - 1) / step) + 1 },
+    (_, index) => Math.min(index * step, coordinates.length - 1),
+  );
+  if (indices.at(-1) !== coordinates.length - 1)
+    indices.push(coordinates.length - 1);
+
+  const stops: Array<number | string> = [];
+  let lastProgress = -1;
+  indices.forEach((index) => {
+    const progress =
+      totalDistance > 0
+        ? cumulativeDistance[index] / totalDistance
+        : index / (coordinates.length - 1);
+    if (progress <= lastProgress) return;
+    const ratio = Math.max(
+      0,
+      Math.min(1, (elevations[index] - range.minM) / (range.maxM - range.minM)),
+    );
+    stops.push(progress, elevationColor(ratio));
+    lastProgress = progress;
+  });
+  return [
+    "interpolate",
+    ["linear"],
+    ["line-progress"],
+    ...stops,
+  ] as import("maplibre-gl").ExpressionSpecification;
+}
+
 function RouteMap({ samples }: { samples: Sample[] }) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -605,7 +675,18 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`,
       )
       .join(" ");
-    return { coordinates, points, path };
+    const elevations = coordinates
+      .map((point) => point.altitude_m)
+      .filter((altitude): altitude is number => altitude != null);
+    const minElevationM = elevations.length ? Math.min(...elevations) : null;
+    const maxElevationM = elevations.length ? Math.max(...elevations) : null;
+    const elevationRange =
+      minElevationM != null &&
+      maxElevationM != null &&
+      maxElevationM - minElevationM >= 1
+        ? { minM: minElevationM, maxM: maxElevationM }
+        : null;
+    return { coordinates, points, path, elevationRange };
   }, [samples]);
 
   useEffect(() => {
@@ -620,6 +701,9 @@ function RouteMap({ samples }: { samples: Sample[] }) {
         const coordinates = route.coordinates.map(
           (point) => [point.longitude, point.latitude] as [number, number],
         );
+        const routeGradient = route.elevationRange
+          ? routeElevationGradient(route.coordinates, route.elevationRange)
+          : null;
         const bounds = coordinates.reduce(
           (nextBounds, coordinate) => nextBounds.extend(coordinate),
           new maplibre.LngLatBounds(coordinates[0], coordinates[0]),
@@ -677,6 +761,7 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           map.setTerrain({ source: terrainSource, exaggeration: 1.25 });
           map.addSource("workout-route", {
             type: "geojson",
+            lineMetrics: Boolean(routeGradient),
             data: {
               type: "Feature",
               properties: {},
@@ -695,7 +780,9 @@ function RouteMap({ samples }: { samples: Sample[] }) {
             type: "line",
             source: "workout-route",
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#8b4b2b", "line-width": 5 },
+            paint: routeGradient
+              ? { "line-gradient": routeGradient, "line-width": 5 }
+              : { "line-color": "#8b4b2b", "line-width": 5 },
           });
           if (intervals.length) {
             map.addSource("detected-intervals", {
@@ -870,6 +957,16 @@ function RouteMap({ samples }: { samples: Sample[] }) {
           className={`terrain-route-map${mapReady ? " is-ready" : ""}`}
           aria-label="Interactive topographic map of the recorded workout route"
         />
+        {route.elevationRange && (
+          <div
+            className="route-elevation-legend"
+            aria-label={`Route colors show elevation from ${formatted(route.elevationRange.minM * 3.28084, 0)} to ${formatted(route.elevationRange.maxM * 3.28084, 0)} feet`}
+          >
+            <span>{formatted(route.elevationRange.minM * 3.28084, 0)} ft</span>
+            <span>{formatted(route.elevationRange.maxM * 3.28084, 0)} ft</span>
+            <i aria-hidden="true" />
+          </div>
+        )}
         <div className="route-legend" aria-hidden="true">
           {intervals.length > 0 && (
             <span>
