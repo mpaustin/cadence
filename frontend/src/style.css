@@ -603,6 +603,33 @@ tbody tr:hover {
   min-height: 100vh;
   color: var(--muted);
 }
+.startup-error {
+  width: min(420px, calc(100% - 40px));
+  min-height: 100vh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+}
+.startup-error .brand {
+  margin-bottom: 34px;
+}
+.startup-error h1 {
+  margin: 0;
+  font:
+    800 32px/1.15 Manrope,
+    sans-serif;
+  letter-spacing: -0.045em;
+}
+.startup-error p {
+  margin: 12px 0 20px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.startup-error .primary-button {
+  width: 100%;
+}
 @media (max-width: 850px) {
   .auth-panel {
     padding: 28px;

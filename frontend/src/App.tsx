@@ -558,6 +558,7 @@ function Dashboard({
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [startupError, setStartupError] = useState("");
   const [pathname, setPathname] = useState(window.location.pathname);
   useEffect(() => {
     const updatePath = () => setPathname(window.location.pathname);
@@ -570,18 +571,63 @@ export default function App() {
     window.scrollTo(0, 0);
   }
   useEffect(() => {
-    if (!supabase) {
+    const client = supabase;
+    if (!client) {
       setLoading(false);
       return;
     }
-    void supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoading(false);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => setSession(nextSession),
+    let active = true;
+    let initialLoad = true;
+
+    const restoreSession = () => {
+      const isInitialLoad = initialLoad;
+      initialLoad = false;
+      const timeout = window.setTimeout(() => {
+        if (!active || !isInitialLoad) return;
+        setStartupError("Cadence took too long to open.");
+        setLoading(false);
+      }, 10_000);
+
+      void client.auth
+        .getSession()
+        .then(({ data, error }) => {
+          if (error) throw error;
+          if (!active) return;
+          window.clearTimeout(timeout);
+          setSession(data.session);
+          setStartupError("");
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          window.clearTimeout(timeout);
+          if (isInitialLoad) {
+            setStartupError("Cadence could not restore your session.");
+            setLoading(false);
+          }
+        });
+    };
+
+    restoreSession();
+    const { data: listener } = client.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        setSession(nextSession);
+        setStartupError("");
+        setLoading(false);
+      },
     );
-    return () => listener.subscription.unsubscribe();
+    const resume = () => restoreSession();
+    const resumeVisiblePage = () => {
+      if (document.visibilityState === "visible") restoreSession();
+    };
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resumeVisiblePage);
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resumeVisiblePage);
+    };
   }, []);
   if (!configured)
     return (
@@ -598,6 +644,23 @@ export default function App() {
       </main>
     );
   if (loading) return <div className="loading">Loading Cadence…</div>;
+  if (startupError)
+    return (
+      <main className="startup-error">
+        <div className="brand">
+          <span className="brand-mark">C</span>
+          <span>CADENCE</span>
+        </div>
+        <h1>Cadence couldn’t open</h1>
+        <p>{startupError}</p>
+        <button
+          className="primary-button"
+          onClick={() => window.location.reload()}
+        >
+          Try again <span aria-hidden>↻</span>
+        </button>
+      </main>
+    );
   if (!session) return <AuthScreen />;
   const signOut = () => {
     setSession(null);
