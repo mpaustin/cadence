@@ -200,7 +200,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sync GarminDB activities into Supabase")
     parser.add_argument("--skip-download", action="store_true", help="Import an existing GarminDB SQLite file")
     args = parser.parse_args()
-    count = sync(get_settings(), skip_download=args.skip_download)
+    settings = get_settings()
+    gateway = SupabaseGateway(settings)
+    request = gateway.claim_pending_sync_request(settings.garmin_owner_user_id)
+    try:
+        count = sync(settings, skip_download=args.skip_download)
+    except Exception as exc:
+        if request:
+            try:
+                gateway.finish_sync_request(request["id"], error=str(exc)[:1000])
+            except Exception:
+                logger.exception("Could not mark Garmin refresh request as failed")
+        raise
+    if request:
+        gateway.finish_sync_request(request["id"], workouts_processed=count)
     print(f"Synced {count} workouts")
 
 

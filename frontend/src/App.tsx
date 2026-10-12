@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type { Session } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
 import { api } from "./api";
@@ -41,6 +47,11 @@ type PowerStream = {
   estimated_power_w?: number;
 };
 type ListedPowerLoad = { value: number | null; estimated: boolean };
+type SyncRequest = {
+  id: string;
+  status: "pending" | "running" | "completed" | "failed";
+  error: string | null;
+};
 
 const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
@@ -194,6 +205,9 @@ function Dashboard({
   );
   const [estimatingPower, setEstimatingPower] = useState(true);
   const [powerError, setPowerError] = useState(false);
+  const [syncRequest, setSyncRequest] = useState<SyncRequest | null>(null);
+  const [syncError, setSyncError] = useState("");
+  const syncPollGeneration = useRef(0);
 
   const loadFtp = useCallback(async () => {
     try {
@@ -242,6 +256,52 @@ function Dashboard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(
+    () => () => {
+      syncPollGeneration.current += 1;
+    },
+    [],
+  );
+
+  async function refreshFromGarmin() {
+    const generation = ++syncPollGeneration.current;
+    setSyncError("");
+    try {
+      let request = await api<SyncRequest>(
+        "/api/sync-requests",
+        session.access_token,
+        { method: "POST", body: {} },
+      );
+      setSyncRequest(request);
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        if (request.status === "completed") {
+          await load();
+          window.setTimeout(() => {
+            if (syncPollGeneration.current === generation) setSyncRequest(null);
+          }, 2500);
+          return;
+        }
+        if (request.status === "failed") {
+          throw new Error(request.error || "Garmin refresh failed.");
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        if (syncPollGeneration.current !== generation) return;
+        request = await api<SyncRequest>(
+          `/api/sync-requests/${request.id}`,
+          session.access_token,
+        );
+        setSyncRequest(request);
+      }
+      throw new Error("The refresh is still waiting for the Garmin worker.");
+    } catch (cause) {
+      if (syncPollGeneration.current !== generation) return;
+      setSyncRequest(null);
+      setSyncError(
+        cause instanceof Error ? cause.message : "Could not refresh Garmin.",
+      );
+    }
+  }
 
   useEffect(() => {
     const listedWorkouts = workouts;
@@ -367,17 +427,53 @@ function Dashboard({
               <span className="workout-count">({total.toLocaleString()})</span>
             )}
           </h1>
-          <button
-            className="ftp-trigger"
-            type="button"
-            onClick={() => setFtpModalOpen(true)}
-          >
-            <span>FTP</span>
-            <strong>
-              {currentFtp ? `${currentFtp.ftp_watts} W` : "Add FTP"}
-            </strong>
-          </button>
+          <div className="page-heading-actions">
+            <button
+              className="sync-trigger"
+              type="button"
+              disabled={
+                syncRequest?.status === "pending" ||
+                syncRequest?.status === "running" ||
+                connection?.connected === false
+              }
+              onClick={() => void refreshFromGarmin()}
+            >
+              {syncRequest?.status === "pending" ||
+              syncRequest?.status === "running" ? (
+                <span className="loading-spinner" aria-hidden="true" />
+              ) : (
+                <span className="sync-icon" aria-hidden="true">
+                  ↻
+                </span>
+              )}
+              <strong>
+                {syncRequest?.status === "pending"
+                  ? "Queued"
+                  : syncRequest?.status === "running"
+                    ? "Syncing"
+                    : syncRequest?.status === "completed"
+                      ? "Refreshed"
+                      : "Refresh"}
+              </strong>
+            </button>
+            <button
+              className="ftp-trigger"
+              type="button"
+              onClick={() => setFtpModalOpen(true)}
+            >
+              <span>FTP</span>
+              <strong>
+                {currentFtp ? `${currentFtp.ftp_watts} W` : "Add FTP"}
+              </strong>
+            </button>
+          </div>
         </div>
+        {syncError && (
+          <p className="error-box" role="alert">
+            {syncError}{" "}
+            <button onClick={() => void refreshFromGarmin()}>Retry</button>
+          </p>
+        )}
         {ftpError && (
           <p className="error-box" role="alert">
             {ftpError} <button onClick={() => void loadFtp()}>Retry</button>

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -222,6 +222,114 @@ class SupabaseGateway:
             raise SupabaseError("Could not load Garmin connection") from exc
         rows = response.json()
         return rows[0] if rows else None
+
+    def request_sync(self, token: str, user_id: str) -> dict[str, Any]:
+        headers = self._headers(token)
+        headers["Prefer"] = "return=representation"
+        response = httpx.post(
+            f"{self.base}/rest/v1/sync_requests",
+            json={"user_id": user_id}, headers=headers, timeout=15,
+        )
+        if response.status_code == 409:
+            active = self.active_sync_request(token, user_id)
+            if active:
+                return active
+        try:
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not request a Garmin refresh") from exc
+        return response.json()[0]
+
+    def active_sync_request(self, token: str, user_id: str) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/sync_requests",
+                params={
+                    "select": "id,status,requested_at,started_at,completed_at,workouts_processed,error",
+                    "user_id": f"eq.{user_id}",
+                    "status": "in.(pending,running)",
+                    "order": "requested_at.desc",
+                    "limit": "1",
+                },
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load Garmin refresh status") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def sync_request(self, token: str, user_id: str, request_id: str) -> dict[str, Any] | None:
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/sync_requests",
+                params={
+                    "select": "id,status,requested_at,started_at,completed_at,workouts_processed,error",
+                    "id": f"eq.{request_id}", "user_id": f"eq.{user_id}", "limit": "1",
+                },
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load Garmin refresh status") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def claim_pending_sync_request(self, user_id: str) -> dict[str, Any] | None:
+        headers = self._headers("", write=True)
+        try:
+            stale_before = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            stale_response = httpx.patch(
+                f"{self.base}/rest/v1/sync_requests",
+                params={
+                    "user_id": f"eq.{user_id}", "status": "eq.running",
+                    "started_at": f"lt.{stale_before}",
+                },
+                json={"status": "pending", "started_at": None},
+                headers=headers, timeout=15,
+            )
+            stale_response.raise_for_status()
+            pending_response = httpx.get(
+                f"{self.base}/rest/v1/sync_requests",
+                params={
+                    "select": "id,user_id", "user_id": f"eq.{user_id}",
+                    "status": "eq.pending", "order": "requested_at.asc", "limit": "1",
+                },
+                headers=headers, timeout=15,
+            )
+            pending_response.raise_for_status()
+            pending = pending_response.json()
+            if not pending:
+                return None
+            response = httpx.patch(
+                f"{self.base}/rest/v1/sync_requests",
+                params={"id": f"eq.{pending[0]['id']}", "status": "eq.pending"},
+                json={"status": "running", "started_at": datetime.now(timezone.utc).isoformat()},
+                headers=headers, timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not start the requested Garmin refresh") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def finish_sync_request(self, request_id: str, *, workouts_processed: int | None = None,
+                            error: str | None = None) -> None:
+        update = {
+            "status": "failed" if error else "completed",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "workouts_processed": workouts_processed,
+            "error": error,
+        }
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/sync_requests",
+                params={"id": f"eq.{request_id}"}, json=update,
+                headers=self._headers("", write=True), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not finish the requested Garmin refresh") from exc
 
     def upsert_account(self, user_id: str, garmin_login: str) -> str:
         try:

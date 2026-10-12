@@ -16,7 +16,7 @@ React + Vite → Supabase Auth → FastAPI (validates token) ─┘
 
 The worker is assigned to one Supabase Auth user ID through `GARMIN_OWNER_USER_ID`. It reads the Garmin login from GarminDB's local config after GarminDB signs in. Only the server-side worker can write Garmin account bindings and workouts. Authenticated users can add or update their own FTP records through the API; Postgres row-level security keeps those records private. Browser and API reads use the user's Supabase token and row-level security. Garmin credentials stay on the machine running GarminDB.
 
-GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. The official Garmin Activity API has push support, but its developer program currently requires approval and is aimed at business use. Strava is an optional later adapter if a Strava subscription and API app are available.
+GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. The **Refresh** button queues an on-demand pull for the local worker, which processes it on its next check and reports progress in the app. The Mac running GarminDB must be awake and signed in. The official Garmin Activity API has push support, but its developer program currently requires approval and is aimed at business use. Strava is an optional later adapter if a Strava subscription and API app are available.
 
 ## Run the app
 

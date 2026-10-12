@@ -137,3 +137,29 @@ def garmin_connection(auth: Annotated[tuple[str, str], Depends(authenticated_use
     except SupabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"connected": bool(account), "account": account}
+
+
+@app.post("/api/sync-requests")
+def request_garmin_sync(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        return SupabaseGateway(get_settings()).request_sync(token, user_id)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/sync-requests/{request_id}")
+def garmin_sync_status(
+    request_id: UUID,
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+) -> dict:
+    token, user_id = auth
+    try:
+        request = SupabaseGateway(get_settings()).sync_request(
+            token, user_id, str(request_id)
+        )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if request is None:
+        raise HTTPException(status_code=404, detail="Refresh request not found")
+    return request

@@ -204,9 +204,15 @@ button:disabled {
   letter-spacing: normal;
   vertical-align: middle;
 }
+.page-heading-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+}
+.sync-trigger,
 .ftp-trigger {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   flex: none;
   padding: 11px 15px;
@@ -215,17 +221,33 @@ button:disabled {
   border-radius: 9px;
   color: var(--ink);
 }
+.sync-trigger:hover:not(:disabled),
 .ftp-trigger:hover {
   border-color: var(--accent);
+}
+.sync-trigger:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+.sync-trigger .loading-spinner {
+  width: 13px;
+  height: 13px;
+  border-width: 1.5px;
+}
+.sync-icon {
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 0;
+}
+.sync-trigger strong,
+.ftp-trigger strong {
+  font-size: 14px;
 }
 .ftp-trigger span {
   color: var(--muted);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
-}
-.ftp-trigger strong {
-  font-size: 14px;
 }
 .ftp-dialog {
   width: min(520px, calc(100vw - 32px));
@@ -349,6 +371,17 @@ button:disabled {
   font-weight: 700;
 }
 @media (max-width: 520px) {
+  .page-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .page-heading-actions {
+    width: 100%;
+  }
+  .page-heading-actions > button {
+    justify-content: center;
+    flex: 1;
+  }
   .ftp-fields {
     grid-template-columns: 1fr;
   }
