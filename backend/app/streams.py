@@ -78,6 +78,39 @@ def derive_grade(samples: list[dict], window_m: float = 100) -> list[dict]:
     return samples
 
 
+def compress_paused_time(
+    samples: list[dict], elapsed_time_s: int | None, moving_time_s: int | None,
+    minimum_gap_s: int = 5,
+) -> list[dict]:
+    """Remove recorded pause gaps while preserving periods with actual samples."""
+    if len(samples) < 2 or elapsed_time_s is None or moving_time_s is None:
+        return samples
+    pause_budget = max(0, elapsed_time_s - moving_time_s)
+    if pause_budget < minimum_gap_s:
+        return samples
+
+    ordered = sorted(samples, key=lambda sample: sample["t"])
+    removals: dict[int, int] = {}
+    for index in sorted(
+        range(1, len(ordered)),
+        key=lambda item: ordered[item]["t"] - ordered[item - 1]["t"],
+        reverse=True,
+    ):
+        gap = ordered[index]["t"] - ordered[index - 1]["t"]
+        if gap <= minimum_gap_s or pause_budget <= 0:
+            break
+        removable = min(gap - 1, pause_budget)
+        if removable > 0:
+            removals[index] = removable
+            pause_budget -= removable
+
+    removed = 0
+    for index, sample in enumerate(ordered):
+        removed += removals.get(index, 0)
+        sample["t"] = max(0, sample["t"] - removed)
+    return ordered
+
+
 def _fit_samples(path: Path, start: datetime, elapsed_time_s: int | None) -> list[dict]:
     import fitfile  # GarminDB's optional dependency
 
@@ -143,6 +176,7 @@ def _sqlite_samples(path: Path, activity_id: str, start: datetime,
 
 
 def read_samples(*, activity_id: str, started_at: str, elapsed_time_s: int | None,
+                 moving_time_s: int | None,
                  fit_dir: Path, db_path: Path, metric: bool,
                  timezone_name: str) -> list[dict]:
     """Prefer original FIT metrics; fall back to GarminDB records when needed."""
@@ -152,10 +186,11 @@ def read_samples(*, activity_id: str, started_at: str, elapsed_time_s: int | Non
         try:
             samples = _fit_samples(fit_path, start, elapsed_time_s)
             if samples:
-                return samples
+                return compress_paused_time(samples, elapsed_time_s, moving_time_s)
         except Exception:
             logger.exception("Could not read FIT records for activity %s; using SQLite", activity_id)
-    return _sqlite_samples(db_path, activity_id, start, elapsed_time_s, metric, timezone_name)
+    samples = _sqlite_samples(db_path, activity_id, start, elapsed_time_s, metric, timezone_name)
+    return compress_paused_time(samples, elapsed_time_s, moving_time_s)
 
 
 def average_metric(samples: list[dict], key: str) -> float | None:

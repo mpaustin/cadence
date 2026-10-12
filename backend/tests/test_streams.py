@@ -3,7 +3,13 @@ from pathlib import Path
 from types import SimpleNamespace
 import sys
 
-from app.streams import _fit_samples, _sqlite_samples, average_metric, derive_grade
+from app.streams import (
+    _fit_samples,
+    _sqlite_samples,
+    average_metric,
+    compress_paused_time,
+    derive_grade,
+)
 
 
 def test_fit_stream_supports_power_and_cadence_when_recorded(monkeypatch):
@@ -80,3 +86,24 @@ def test_fit_distance_is_converted_to_meters_for_grade(monkeypatch):
 
     assert [sample["distance_m"] for sample in samples] == [0.0, 100.0, 200.0]
     assert [sample["grade_pct"] for sample in samples] == [4.0, 4.0, 4.0]
+
+
+def test_recording_pause_is_removed_from_sample_timeline():
+    samples = [
+        {"t": 0, "hr": 130},
+        {"t": 1, "hr": 131},
+        {"t": 2584, "hr": 140},
+        {"t": 2585, "hr": 141},
+    ]
+
+    result = compress_paused_time(samples, elapsed_time_s=2585, moving_time_s=3)
+
+    assert [sample["t"] for sample in result] == [0, 1, 2, 3]
+
+
+def test_stopped_samples_are_not_removed_without_a_recording_gap():
+    samples = [{"t": second, "speed_mps": 0} for second in range(11)]
+
+    result = compress_paused_time(samples, elapsed_time_s=10, moving_time_s=2)
+
+    assert [sample["t"] for sample in result] == list(range(11))

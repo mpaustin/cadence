@@ -158,7 +158,8 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
         try:
             samples = read_samples(
                 activity_id=activity_id, started_at=workout["started_at"],
-                elapsed_time_s=workout["elapsed_time_s"], fit_dir=fit_dir,
+                elapsed_time_s=workout["elapsed_time_s"],
+                moving_time_s=workout["moving_time_s"], fit_dir=fit_dir,
                 db_path=db_path, metric=metric, timezone_name=settings.garmin_timezone,
             )
         except (OSError, sqlite3.Error, ValueError):
