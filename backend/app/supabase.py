@@ -58,6 +58,25 @@ class SupabaseGateway:
         total = response.headers.get("content-range", "*/0").split("/")[-1]
         return response.json(), int(total) if total.isdigit() else 0
 
+    def list_workouts_since(self, token: str, user_id: str,
+                            started_at: str, limit: int = 200) -> list[dict[str, Any]]:
+        params = {
+            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w",
+            "user_id": f"eq.{user_id}",
+            "started_at": f"gte.{started_at}",
+            "order": "started_at.desc",
+            "limit": str(limit),
+        }
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/workouts", params=params,
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load weekly effort workouts") from exc
+        return response.json()
+
     def list_ftp_records(self, token: str, user_id: str) -> list[dict[str, Any]]:
         try:
             response = httpx.get(

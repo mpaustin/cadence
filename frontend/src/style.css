@@ -431,6 +431,95 @@ button:disabled {
   font-size: 12px;
   margin-top: 7px;
 }
+.weekly-effort {
+  margin-bottom: 22px;
+  padding: 22px 24px 14px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  box-shadow: 0 4px 20px #302b2408;
+}
+.weekly-effort-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 8px;
+}
+.weekly-effort-head h2 {
+  margin: 0 0 3px;
+  color: var(--ink);
+  font:
+    800 18px/1.2 Manrope,
+    sans-serif;
+  letter-spacing: -0.025em;
+}
+.weekly-effort-head span,
+.weekly-effort-head strong {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.weekly-effort-head strong {
+  padding-top: 4px;
+  color: var(--ink-secondary);
+  text-align: right;
+}
+.weekly-effort-chart {
+  display: block;
+  width: 100%;
+  user-select: none;
+}
+.weekly-effort-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.weekly-effort-axis,
+.weekly-effort-month {
+  fill: var(--muted);
+  font:
+    11px "DM Sans",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.weekly-effort-month {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.weekly-effort-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.weekly-effort-point {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 3;
+  transition: r 120ms ease;
+}
+.weekly-effort-point.is-current {
+  fill: var(--accent);
+}
+.weekly-effort-current-halo {
+  fill: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.weekly-effort-skeleton {
+  height: 230px;
+  border-radius: 9px;
+  background: linear-gradient(
+    100deg,
+    var(--surface-muted) 18%,
+    var(--border) 42%,
+    var(--surface-muted) 66%
+  );
+  background-size: 220% 100%;
+  animation: workout-skeleton-shimmer 1.25s ease-in-out infinite;
+}
 .table-wrap {
   overflow-x: auto;
   background: var(--surface);
@@ -561,6 +650,7 @@ tbody tr:hover {
 }
 @media (prefers-reduced-motion: reduce) {
   .workout-skeleton-bar,
+  .weekly-effort-skeleton,
   .loading-spinner {
     animation: none;
   }
@@ -682,6 +772,20 @@ tbody tr:hover {
   }
   .status-pill {
     display: none;
+  }
+  .weekly-effort {
+    padding: 18px 14px 10px;
+  }
+  .weekly-effort-head {
+    display: block;
+  }
+  .weekly-effort-head strong {
+    display: block;
+    padding-top: 8px;
+    text-align: left;
+  }
+  .weekly-effort-skeleton {
+    height: 200px;
   }
 }
 

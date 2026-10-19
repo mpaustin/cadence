@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -34,6 +35,11 @@ type WorkoutResponse = {
   total: number;
   page: number;
   page_size: number;
+};
+type WeeklyEffortSource = {
+  items: Workout[];
+  weeks: number;
+  started_at: string;
 };
 type ConnectionResponse = {
   connected: boolean;
@@ -81,6 +87,225 @@ function WorkoutTableSkeleton() {
       ))}
     </tr>
   ));
+}
+
+function startOfWeek(value: Date) {
+  const start = new Date(value);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  return start;
+}
+
+function WeeklyEffortChart({
+  workouts,
+  powerLoads,
+  loading,
+}: {
+  workouts: Workout[];
+  powerLoads: Record<string, ListedPowerLoad>;
+  loading: boolean;
+}) {
+  const chartElement = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(1000);
+  const [hovered, setHovered] = useState<number | null>(null);
+  useEffect(() => {
+    const element = chartElement.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(
+        Math.max(300, Math.min(1000, Math.round(entry.contentRect.width))),
+      );
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const chart = useMemo(() => {
+    const currentWeek = startOfWeek(new Date());
+    const weeks = Array.from({ length: 12 }, (_, index) => {
+      const start = new Date(currentWeek);
+      start.setDate(start.getDate() - (11 - index) * 7);
+      return { start, value: 0, rides: 0 };
+    });
+    const firstWeek = weeks[0].start.getTime();
+    for (const workout of workouts) {
+      const load = powerLoads[workout.id]?.value;
+      if (load == null || !Number.isFinite(load)) continue;
+      const workoutWeek = startOfWeek(new Date(workout.started_at)).getTime();
+      const index = Math.round((workoutWeek - firstWeek) / 604_800_000);
+      if (index < 0 || index >= weeks.length) continue;
+      weeks[index].value += load;
+      weeks[index].rides += 1;
+    }
+    const compact = width < 560;
+    const height = compact ? 210 : 250;
+    const left = compact ? 10 : 18;
+    const right = compact ? 46 : 72;
+    const top = 24;
+    const bottom = compact ? 34 : 40;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const maxEffort = Math.max(...weeks.map((week) => week.value), 0);
+    const yMax = Math.max(50, Math.ceil(maxEffort / 50) * 50);
+    const points = weeks.map((week, index) => ({
+      ...week,
+      x: left + (index / (weeks.length - 1)) * plotWidth,
+      y: top + (1 - week.value / yMax) * plotHeight,
+    }));
+    const line = points
+      .map(
+        (point, index) =>
+          `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`,
+      )
+      .join(" ");
+    const area = `${line} L${points.at(-1)!.x.toFixed(1)},${(top + plotHeight).toFixed(1)} L${points[0].x.toFixed(1)},${(top + plotHeight).toFixed(1)} Z`;
+    const monthLabels = points.filter(
+      (point, index) =>
+        index === 0 ||
+        point.start.getMonth() !== points[index - 1].start.getMonth(),
+    );
+    return {
+      weeks,
+      points,
+      line,
+      area,
+      monthLabels,
+      compact,
+      height,
+      left,
+      right,
+      top,
+      bottom,
+      plotWidth,
+      plotHeight,
+      yMax,
+    };
+  }, [workouts, powerLoads, width]);
+
+  const active = chart.points[hovered ?? chart.points.length - 1];
+  const activeEnd = new Date(active.start);
+  activeEnd.setDate(activeEnd.getDate() + 6);
+  const weekLabel = `${active.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })}–${activeEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+
+  if (loading) {
+    return (
+      <section
+        className="weekly-effort weekly-effort-loading"
+        aria-label="Loading weekly effort"
+      >
+        <div className="weekly-effort-head">
+          <h2>Past 12 weeks</h2>
+          <span>Power load</span>
+        </div>
+        <div className="weekly-effort-skeleton" aria-hidden="true" />
+      </section>
+    );
+  }
+
+  return (
+    <section className="weekly-effort" aria-labelledby="weekly-effort-title">
+      <div className="weekly-effort-head">
+        <div>
+          <h2 id="weekly-effort-title">Past 12 weeks</h2>
+          <span>Weekly power load</span>
+        </div>
+        <strong>
+          {weekLabel} · {active.value.toFixed(1)}%
+          {active.rides
+            ? ` · ${active.rides} ride${active.rides === 1 ? "" : "s"}`
+            : ""}
+        </strong>
+      </div>
+      <svg
+        ref={chartElement}
+        className="weekly-effort-chart"
+        viewBox={`0 0 ${width} ${chart.height}`}
+        role="img"
+        aria-label="Weekly power load for the past 12 weeks"
+        onPointerMove={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const x = ((event.clientX - rect.left) / rect.width) * width;
+          const index = Math.round(
+            ((x - chart.left) / chart.plotWidth) * (chart.points.length - 1),
+          );
+          setHovered(Math.max(0, Math.min(chart.points.length - 1, index)));
+        }}
+        onPointerLeave={() => setHovered(null)}
+      >
+        <defs>
+          <linearGradient id="weekly-effort-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {[0, 0.5, 1].map((ratio) => {
+          const y = chart.top + ratio * chart.plotHeight;
+          const value = chart.yMax * (1 - ratio);
+          return (
+            <g key={ratio}>
+              <line
+                x1={chart.left}
+                x2={width - chart.right}
+                y1={y}
+                y2={y}
+                className="weekly-effort-grid"
+              />
+              <text
+                x={width - chart.right + 10}
+                y={y + 4}
+                className="weekly-effort-axis"
+              >
+                {Math.round(value)}%
+              </text>
+            </g>
+          );
+        })}
+        <path d={chart.area} fill="url(#weekly-effort-fill)" />
+        <path d={chart.line} className="weekly-effort-line" />
+        {chart.points.map((point, index) => (
+          <g key={point.start.toISOString()}>
+            {index === chart.points.length - 1 && (
+              <circle
+                cx={point.x}
+                cy={point.y}
+                r={chart.compact ? 11 : 15}
+                className="weekly-effort-current-halo"
+              />
+            )}
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r={
+                hovered === index
+                  ? 6
+                  : index === chart.points.length - 1
+                    ? 5
+                    : 4
+              }
+              className={
+                index === chart.points.length - 1
+                  ? "weekly-effort-point is-current"
+                  : "weekly-effort-point"
+              }
+            />
+          </g>
+        ))}
+        {chart.monthLabels.map((point) => (
+          <text
+            key={point.start.toISOString()}
+            x={point.x}
+            y={chart.height - 8}
+            textAnchor="start"
+            className="weekly-effort-month"
+          >
+            {point.start
+              .toLocaleDateString("en-US", { month: "short" })
+              .toUpperCase()}
+          </text>
+        ))}
+      </svg>
+    </section>
+  );
 }
 
 function AuthScreen() {
@@ -190,10 +415,12 @@ function Dashboard({
 }) {
   const [page, setPage] = useState(1);
   const [workouts, setWorkouts] = useState<WorkoutResponse | null>(null);
+  const [effortWorkouts, setEffortWorkouts] = useState<Workout[] | null>(null);
   const [loadingWorkouts, setLoadingWorkouts] = useState(true);
   const [connection, setConnection] = useState<ConnectionResponse | null>(null);
   const [userId, setUserId] = useState("");
   const [error, setError] = useState("");
+  const [effortError, setEffortError] = useState("");
   const [ftpRecords, setFtpRecords] = useState<FtpRecord[]>([]);
   const [ftpError, setFtpError] = useState("");
   const [ftpModalOpen, setFtpModalOpen] = useState(false);
@@ -257,6 +484,28 @@ function Dashboard({
     void load();
   }, [load]);
 
+  const loadEffortWorkouts = useCallback(async () => {
+    try {
+      const source = await api<WeeklyEffortSource>(
+        "/api/weekly-effort-source?weeks=12",
+        session.access_token,
+      );
+      setEffortWorkouts(source.items);
+      setEffortError("");
+    } catch (cause) {
+      setEffortWorkouts([]);
+      setEffortError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load weekly effort.",
+      );
+    }
+  }, [session.access_token]);
+
+  useEffect(() => {
+    void loadEffortWorkouts();
+  }, [loadEffortWorkouts]);
+
   useEffect(
     () => () => {
       syncPollGeneration.current += 1;
@@ -276,7 +525,7 @@ function Dashboard({
       setSyncRequest(request);
       for (let attempt = 0; attempt < 240; attempt += 1) {
         if (request.status === "completed") {
-          await load();
+          await Promise.all([load(), loadEffortWorkouts()]);
           window.setTimeout(() => {
             if (syncPollGeneration.current === generation) setSyncRequest(null);
           }, 2500);
@@ -305,7 +554,7 @@ function Dashboard({
 
   useEffect(() => {
     const listedWorkouts = workouts;
-    if (!listedWorkouts) {
+    if (!listedWorkouts || effortWorkouts == null) {
       setEstimatedPower({});
       setPowerLoads({});
       setEstimatingPower(false);
@@ -317,7 +566,14 @@ function Dashboard({
     setPowerLoads({});
     setEstimatingPower(true);
     setPowerError(false);
-    const candidates = listedWorkouts.items;
+    const candidates = Array.from(
+      new Map(
+        [...effortWorkouts, ...listedWorkouts.items].map((workout) => [
+          workout.id,
+          workout,
+        ]),
+      ).values(),
+    );
 
     async function estimateListedWorkouts() {
       try {
@@ -398,7 +654,7 @@ function Dashboard({
     return () => {
       cancelled = true;
     };
-  }, [workouts, session.access_token]);
+  }, [workouts, effortWorkouts, session.access_token]);
   const total = workouts?.total ?? 0;
   const currentFtp = ftpRecords.find(
     (record) =>
@@ -509,6 +765,19 @@ function Dashboard({
               <button onClick={() => void load()}>Retry</button>
             </p>
           )}
+          {effortError && (
+            <p className="error-box" role="alert">
+              {effortError}{" "}
+              <button onClick={() => void loadEffortWorkouts()}>Retry</button>
+            </p>
+          )}
+          <WeeklyEffortChart
+            workouts={effortWorkouts ?? []}
+            powerLoads={powerLoads}
+            loading={
+              loadingWorkouts || effortWorkouts == null || estimatingPower
+            }
+          />
           <div className="table-wrap">
             <table className="workout-table">
               <thead>

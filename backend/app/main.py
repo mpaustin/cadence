@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -115,6 +116,27 @@ def workouts(auth: Annotated[tuple[str, str], Depends(authenticated_user)], page
     except SupabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"items": rows, "total": total, "page": page, "page_size": 50}
+
+
+@app.get("/api/weekly-effort-source")
+def weekly_effort_source(
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+    weeks: Annotated[int, Query(ge=1, le=52)] = 12,
+) -> dict:
+    token, user_id = auth
+    settings = get_settings()
+    now = datetime.now(ZoneInfo(settings.garmin_timezone))
+    current_week = (now - timedelta(days=now.weekday())).replace(
+        hour=0, minute=0, second=0, microsecond=0,
+    )
+    started_at = current_week - timedelta(weeks=weeks - 1)
+    try:
+        rows = SupabaseGateway(settings).list_workouts_since(
+            token, user_id, started_at.isoformat()
+        )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"items": rows, "weeks": weeks, "started_at": started_at.isoformat()}
 
 
 @app.get("/api/workouts/{workout_id}")
