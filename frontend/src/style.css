@@ -467,6 +467,55 @@ button:disabled {
   color: var(--ink-secondary);
   text-align: right;
 }
+.weekly-effort-summary {
+  padding: 4px 0 22px;
+}
+.weekly-effort-summary h2 {
+  margin: 0 0 20px;
+  color: var(--ink);
+  font:
+    800 28px/1.15 Manrope,
+    sans-serif;
+  letter-spacing: -0.035em;
+}
+.weekly-effort-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 150px));
+  gap: 26px;
+}
+.weekly-effort-stats div {
+  display: grid;
+  gap: 4px;
+}
+.weekly-effort-stats span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.weekly-effort-stats strong {
+  color: var(--ink);
+  font:
+    800 22px/1.2 Manrope,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+.weekly-effort-chart-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--ink-secondary);
+}
+.weekly-effort-chart-title span {
+  font-size: 14px;
+  font-weight: 700;
+}
+.weekly-effort-chart-title small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
 .weekly-effort-chart {
   display: block;
   width: 100%;
@@ -495,6 +544,11 @@ button:disabled {
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.weekly-effort-active-line {
+  stroke: var(--ink-secondary);
+  stroke-width: 1.5;
+  pointer-events: none;
 }
 .weekly-effort-point {
   fill: var(--surface);
@@ -794,6 +848,20 @@ tbody tr:hover {
     display: block;
     padding-top: 8px;
     text-align: left;
+  }
+  .weekly-effort-summary {
+    padding-bottom: 18px;
+  }
+  .weekly-effort-summary h2 {
+    margin-bottom: 16px;
+    font-size: 23px;
+  }
+  .weekly-effort-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 22px;
+  }
+  .weekly-effort-stats strong {
+    font-size: 19px;
   }
   .weekly-effort-skeleton {
     height: 200px;

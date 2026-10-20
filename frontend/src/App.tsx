@@ -63,6 +63,13 @@ const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
 const feet = (value: number | null) =>
   value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
+const weeklyDuration = (seconds: number) => {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  if (hours && minutes === 60) return `${hours + 1}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+};
 const signupsEnabled = import.meta.env.VITE_SIGNUPS_ENABLED === "true";
 
 function ComputedValueSpinner() {
@@ -126,17 +133,26 @@ function WeeklyEffortChart({
     const weeks = Array.from({ length: 12 }, (_, index) => {
       const start = new Date(currentWeek);
       start.setDate(start.getDate() - (11 - index) * 7);
-      return { start, value: 0, rides: 0 };
+      return {
+        start,
+        value: 0,
+        rides: 0,
+        distanceM: 0,
+        elevationM: 0,
+        movingTimeS: 0,
+      };
     });
     const firstWeek = weeks[0].start.getTime();
     for (const workout of workouts) {
-      const load = powerLoads[workout.id]?.value;
-      if (load == null || !Number.isFinite(load)) continue;
       const workoutWeek = startOfWeek(new Date(workout.started_at)).getTime();
       const index = Math.round((workoutWeek - firstWeek) / 604_800_000);
       if (index < 0 || index >= weeks.length) continue;
-      weeks[index].value += load;
+      const load = powerLoads[workout.id]?.value;
+      if (load != null && Number.isFinite(load)) weeks[index].value += load;
       weeks[index].rides += 1;
+      weeks[index].distanceM += workout.distance_m ?? 0;
+      weeks[index].elevationM += workout.elevation_gain_m ?? 0;
+      weeks[index].movingTimeS += workout.moving_time_s ?? 0;
     }
     const compact = width < 560;
     const height = compact ? 210 : 250;
@@ -187,7 +203,7 @@ function WeeklyEffortChart({
   const active = chart.points[activeIndex];
   const activeEnd = new Date(active.start);
   activeEnd.setDate(activeEnd.getDate() + 6);
-  const weekLabel = `${active.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })}–${activeEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const weekLabel = `${active.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${activeEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 
   if (loading) {
     return (
@@ -206,17 +222,34 @@ function WeeklyEffortChart({
 
   return (
     <section className="weekly-effort" aria-labelledby="weekly-effort-title">
-      <div className="weekly-effort-head">
-        <div>
-          <h2 id="weekly-effort-title">Past 12 weeks</h2>
-          <span>Weekly power load</span>
+      <div className="weekly-effort-summary">
+        <h2 id="weekly-effort-title">{weekLabel}</h2>
+        <div className="weekly-effort-stats">
+          <div>
+            <span>Power load</span>
+            <strong>{active.value.toFixed(1)}%</strong>
+          </div>
+          <div>
+            <span>Distance</span>
+            <strong>{(active.distanceM / 1609.344).toFixed(1)} mi</strong>
+          </div>
+          <div>
+            <span>Elev gain</span>
+            <strong>
+              {Math.round(active.elevationM * 3.28084).toLocaleString()} ft
+            </strong>
+          </div>
+          <div>
+            <span>Time</span>
+            <strong>{weeklyDuration(active.movingTimeS)}</strong>
+          </div>
         </div>
-        <strong>
-          {weekLabel} · {active.value.toFixed(1)}%
-          {active.rides
-            ? ` · ${active.rides} ride${active.rides === 1 ? "" : "s"}`
-            : ""}
-        </strong>
+      </div>
+      <div className="weekly-effort-chart-title">
+        <span>Past 12 weeks</span>
+        <small>
+          {active.rides} ride{active.rides === 1 ? "" : "s"}
+        </small>
       </div>
       <svg
         ref={chartElement}
@@ -256,6 +289,13 @@ function WeeklyEffortChart({
         })}
         <path d={chart.area} fill="url(#weekly-effort-fill)" />
         <path d={chart.line} className="weekly-effort-line" />
+        <line
+          x1={active.x}
+          x2={active.x}
+          y1={chart.top}
+          y2={chart.top + chart.plotHeight}
+          className="weekly-effort-active-line"
+        />
         {chart.points.map((point, index) => {
           const pointEnd = new Date(point.start);
           pointEnd.setDate(pointEnd.getDate() + 6);
