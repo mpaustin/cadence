@@ -502,6 +502,17 @@ button:disabled {
   stroke-width: 3;
   transition: r 120ms ease;
 }
+.weekly-effort-node {
+  cursor: pointer;
+  outline: none;
+}
+.weekly-effort-node:focus-visible .weekly-effort-point {
+  stroke-width: 5;
+}
+.weekly-effort-hit-target {
+  fill: transparent;
+  stroke: none;
+}
 .weekly-effort-point.is-current {
   fill: var(--accent);
 }

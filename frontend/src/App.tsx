@@ -108,6 +108,7 @@ function WeeklyEffortChart({
   const chartElement = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(1000);
   const [hovered, setHovered] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   useEffect(() => {
     const element = chartElement.current;
     if (!element) return;
@@ -182,7 +183,8 @@ function WeeklyEffortChart({
     };
   }, [workouts, powerLoads, width]);
 
-  const active = chart.points[hovered ?? chart.points.length - 1];
+  const activeIndex = hovered ?? selected ?? chart.points.length - 1;
+  const active = chart.points[activeIndex];
   const activeEnd = new Date(active.start);
   activeEnd.setDate(activeEnd.getDate() + 6);
   const weekLabel = `${active.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })}–${activeEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
@@ -222,14 +224,6 @@ function WeeklyEffortChart({
         viewBox={`0 0 ${width} ${chart.height}`}
         role="img"
         aria-label="Weekly power load for the past 12 weeks"
-        onPointerMove={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const x = ((event.clientX - rect.left) / rect.width) * width;
-          const index = Math.round(
-            ((x - chart.left) / chart.plotWidth) * (chart.points.length - 1),
-          );
-          setHovered(Math.max(0, Math.min(chart.points.length - 1, index)));
-        }}
         onPointerLeave={() => setHovered(null)}
       >
         <defs>
@@ -262,34 +256,56 @@ function WeeklyEffortChart({
         })}
         <path d={chart.area} fill="url(#weekly-effort-fill)" />
         <path d={chart.line} className="weekly-effort-line" />
-        {chart.points.map((point, index) => (
-          <g key={point.start.toISOString()}>
-            {index === chart.points.length - 1 && (
+        {chart.points.map((point, index) => {
+          const pointEnd = new Date(point.start);
+          pointEnd.setDate(pointEnd.getDate() + 6);
+          const pointLabel = `${point.start.toLocaleDateString("en-US", { month: "long", day: "numeric" })} through ${pointEnd.toLocaleDateString("en-US", { month: "long", day: "numeric" })}: ${point.value.toFixed(1)}% power load, ${point.rides} ride${point.rides === 1 ? "" : "s"}`;
+          const isActive = activeIndex === index;
+          return (
+            <g
+              key={point.start.toISOString()}
+              className="weekly-effort-node"
+              role="button"
+              tabIndex={0}
+              aria-label={pointLabel}
+              onPointerEnter={() => setHovered(index)}
+              onFocus={() => setHovered(index)}
+              onBlur={() => setHovered(null)}
+              onClick={() => setSelected(index)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setSelected(index);
+                }
+              }}
+            >
+              {index === chart.points.length - 1 && (
+                <circle
+                  cx={point.x}
+                  cy={point.y}
+                  r={chart.compact ? 11 : 15}
+                  className="weekly-effort-current-halo"
+                />
+              )}
               <circle
                 cx={point.x}
                 cy={point.y}
-                r={chart.compact ? 11 : 15}
-                className="weekly-effort-current-halo"
+                r={chart.compact ? 14 : 12}
+                className="weekly-effort-hit-target"
               />
-            )}
-            <circle
-              cx={point.x}
-              cy={point.y}
-              r={
-                hovered === index
-                  ? 6
-                  : index === chart.points.length - 1
-                    ? 5
-                    : 4
-              }
-              className={
-                index === chart.points.length - 1
-                  ? "weekly-effort-point is-current"
-                  : "weekly-effort-point"
-              }
-            />
-          </g>
-        ))}
+              <circle
+                cx={point.x}
+                cy={point.y}
+                r={isActive ? 6 : index === chart.points.length - 1 ? 5 : 4}
+                className={
+                  index === chart.points.length - 1
+                    ? "weekly-effort-point is-current"
+                    : "weekly-effort-point"
+                }
+              />
+            </g>
+          );
+        })}
         {chart.monthLabels.map((point) => (
           <text
             key={point.start.toISOString()}
