@@ -78,6 +78,34 @@
     <script>
       (() => {
         const refreshParameter = "_cadence_refresh";
+        const sessionRequiresRefresh = () => {
+          try {
+            for (let index = 0; index < window.localStorage.length; index++) {
+              const key = window.localStorage.key(index);
+              if (!key?.startsWith("sb-") || !key.endsWith("-auth-token"))
+                continue;
+              const raw = window.localStorage.getItem(key);
+              if (!raw) continue;
+              const stored = JSON.parse(raw);
+              const session =
+                stored?.currentSession ?? stored?.session ?? stored;
+              const expiresAt = Number(session?.expires_at);
+              if (
+                Number.isFinite(expiresAt) &&
+                expiresAt * 1000 <= Date.now() + 30_000
+              ) {
+                return true;
+              }
+            }
+          } catch {
+            return false;
+          }
+          return false;
+        };
+        const bootUrl = new URL(window.location.href);
+        const refreshImmediately =
+          !bootUrl.searchParams.has(refreshParameter) &&
+          sessionRequiresRefresh();
         const clearRefreshMarker = () => {
           window.clearTimeout(watchdog);
           const url = new URL(window.location.href);
@@ -92,31 +120,34 @@
         window.addEventListener("cadence:ready", clearRefreshMarker, {
           once: true,
         });
-        const watchdog = window.setTimeout(() => {
-          const stalled = document.querySelector(".boot-loader, .loading");
-          if (!stalled) {
-            clearRefreshMarker();
-            return;
-          }
-          const url = new URL(window.location.href);
-          if (!url.searchParams.has(refreshParameter)) {
-            url.searchParams.set(refreshParameter, Date.now().toString());
-            window.location.replace(url.toString());
-            return;
-          }
-          const root = document.getElementById("root");
-          if (!root) return;
-          root.innerHTML = `
+        const watchdog = window.setTimeout(
+          () => {
+            const stalled = document.querySelector(".boot-loader, .loading");
+            if (!stalled) {
+              clearRefreshMarker();
+              return;
+            }
+            const url = new URL(window.location.href);
+            if (!url.searchParams.has(refreshParameter)) {
+              url.searchParams.set(refreshParameter, Date.now().toString());
+              window.location.replace(url.toString());
+              return;
+            }
+            const root = document.getElementById("root");
+            if (!root) return;
+            root.innerHTML = `
             <main class="boot-error" role="alert">
               <h1>Cadence couldn’t open</h1>
               <p>The app refreshed once but still could not finish loading.</p>
               <button type="button">Try again</button>
             </main>`;
-          root.querySelector("button")?.addEventListener("click", () => {
-            url.searchParams.set(refreshParameter, Date.now().toString());
-            window.location.replace(url.toString());
-          });
-        }, 6_000);
+            root.querySelector("button")?.addEventListener("click", () => {
+              url.searchParams.set(refreshParameter, Date.now().toString());
+              window.location.replace(url.toString());
+            });
+          },
+          refreshImmediately ? 0 : 6_000,
+        );
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
