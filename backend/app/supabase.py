@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from .activity_matching import activities_match
 from .settings import Settings
 
 
@@ -311,47 +312,30 @@ class SupabaseGateway:
                               workout: dict[str, Any]) -> tuple[str, bool, bool]:
         existing = httpx.get(
             f"{self.base}/rest/v1/workouts",
-            params={
-                "select": "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id",
-                "user_id": f"eq.{user_id}",
-                "started_at": f"gte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) - timedelta(minutes=5)).isoformat()}",
-                "order": "started_at.asc", "limit": "10",
-            },
+            params=[
+                ("select", "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id"),
+                ("user_id", f"eq.{user_id}"),
+                ("started_at", f"gte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) - timedelta(minutes=10)).isoformat()}"),
+                ("started_at", f"lte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) + timedelta(minutes=10)).isoformat()}"),
+                ("order", "started_at.asc"), ("limit", "50"),
+            ],
             headers=self._headers(token), timeout=15,
         )
         try:
             existing.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not match Strava activity") from exc
-        started = datetime.fromisoformat(workout["started_at"].replace("Z", "+00:00"))
         match = None
         duplicate_strava = False
         for candidate in existing.json():
-            candidate_started = datetime.fromisoformat(candidate["started_at"].replace("Z", "+00:00"))
-            if abs((candidate_started - started).total_seconds()) > 300:
-                continue
             if candidate.get("strava_activity_id") == workout["strava_activity_id"]:
                 match = candidate
+                duplicate_strava = bool(candidate.get("garmin_activity_id"))
                 break
-            candidate_duration = candidate.get("moving_time_s") or candidate.get("elapsed_time_s")
-            duration = workout.get("moving_time_s") or workout.get("elapsed_time_s")
-            duration_close = not candidate_duration or not duration or abs(candidate_duration - duration) <= max(120, duration * .08)
-            candidate_distance = candidate.get("distance_m")
-            distance = workout.get("distance_m")
-            distance_close = not candidate_distance or not distance or abs(candidate_distance - distance) <= max(500, distance * .05)
-            if candidate.get("garmin_activity_id") and duration_close and distance_close:
+            if activities_match(candidate, workout, self.settings.garmin_timezone):
                 match = candidate
+                duplicate_strava = True
                 break
-            if candidate.get("strava_activity_id") and duration:
-                overlap_duration_close = (
-                    not candidate_duration
-                    or abs(candidate_duration - duration) <= max(120, duration * .15)
-                )
-                missing_distance = not candidate_distance or not distance
-                if overlap_duration_close and (missing_distance or distance_close):
-                    match = candidate
-                    duplicate_strava = True
-                    break
 
         headers = self._user_write_headers(token)
         try:
@@ -370,6 +354,15 @@ class SupabaseGateway:
                     json=workout, headers=headers, timeout=15,
                 )
             else:
+                if match.get("garmin_activity_id") and not match.get("strava_activity_id"):
+                    response = httpx.patch(
+                        f"{self.base}/rest/v1/workouts",
+                        params={"id": f"eq.{match['id']}"},
+                        json={"strava_account_id": workout["strava_account_id"],
+                              "strava_activity_id": workout["strava_activity_id"]},
+                        headers=headers, timeout=15,
+                    )
+                    response.raise_for_status()
                 return match["id"], False, True
             response.raise_for_status()
         except httpx.HTTPError as exc:

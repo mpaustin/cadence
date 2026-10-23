@@ -147,6 +147,17 @@ def workout_richness(workout: dict[str, Any]) -> int:
     ))
 
 
+def stream_richness(samples: list[dict[str, Any]]) -> int:
+    keys = {key for sample in samples for key, value in sample.items() if value is not None}
+    return sum(
+        weight for key, weight in {
+            "power": 6, "hr": 5, "cadence": 4, "latitude": 3,
+            "longitude": 3, "altitude_m": 2, "temperature_c": 2,
+            "distance_m": 1, "speed_mps": 1, "grade_pct": 1,
+        }.items() if key in keys
+    )
+
+
 def activity_richness(activity: dict[str, Any]) -> int:
     return workout_richness({
         "name": activity.get("name"),
@@ -159,8 +170,11 @@ def activity_richness(activity: dict[str, Any]) -> int:
 
 def merged_workout_patch(
     existing: dict[str, Any], incoming: dict[str, Any], samples: list[dict[str, Any]],
+    canonical: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    richer = incoming if workout_richness(incoming) > workout_richness(existing) else existing
+    richer = canonical or (
+        incoming if workout_richness(incoming) > workout_richness(existing) else existing
+    )
     other = existing if richer is incoming else incoming
     fields = (
         "started_at", "name", "activity_type", "distance_m", "moving_time_s",
@@ -172,6 +186,8 @@ def merged_workout_patch(
         key: richer.get(key) if richer.get(key) is not None else other.get(key)
         for key in fields
     }
+    if workout_richness(other) > workout_richness(richer) and other.get("name"):
+        patch["name"] = other["name"]
     heart_rates = _metric(samples, "hr")
     if heart_rates:
         patch["avg_heart_rate_bpm"] = round(sum(heart_rates) / len(heart_rates))
@@ -314,8 +330,11 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             detail = gateway.workout_detail(token, user_id, workout_id)
             if detail:
                 existing_workout = detail["workout"]
-                incoming_is_richer = (
-                    workout_richness(workout) > workout_richness(existing_workout)
+                incoming_score = stream_richness(samples)
+                existing_score = stream_richness(detail["samples"])
+                incoming_is_richer = incoming_score > existing_score or (
+                    incoming_score == existing_score
+                    and workout_richness(workout) > workout_richness(existing_workout)
                 )
                 canonical = workout if incoming_is_richer else existing_workout
                 canonical_samples = samples if incoming_is_richer else detail["samples"]
@@ -335,7 +354,7 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
                 )
                 gateway.update_user_workout(
                     token, user_id, workout_id,
-                    merged_workout_patch(existing_workout, workout, merged),
+                    merged_workout_patch(existing_workout, workout, merged, canonical),
                 )
                 gateway.upsert_user_stream(token, user_id, workout_id, merged)
                 samples_for_zones = merged

@@ -4,6 +4,7 @@ from app.strava import (
     merge_overlapping_samples,
     merged_workout_patch,
     normalize_streams,
+    stream_richness,
 )
 
 
@@ -83,3 +84,12 @@ def test_activity_richness_prefers_peloton_class_data_over_hr_companion():
     companion = {"name": "Peloton", "distance": 0, "average_heartrate": 130}
 
     assert activity_richness(rich) > activity_richness(companion)
+
+
+def test_stream_richness_prefers_full_ride_stream():
+    garmin = [{"t": 0, "hr": 130, "latitude": 30, "longitude": -97,
+               "altitude_m": 200, "temperature_c": 25, "speed_mps": 8}]
+    strava = [{"t": 0, "hr": 130, "latitude": 30, "longitude": -97,
+               "altitude_m": 200, "speed_mps": 8}]
+
+    assert stream_richness(garmin) > stream_richness(strava)
