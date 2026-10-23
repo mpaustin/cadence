@@ -308,7 +308,7 @@ class SupabaseGateway:
         return response.json()[0]
 
     def upsert_strava_workout(self, token: str, user_id: str,
-                              workout: dict[str, Any]) -> str:
+                              workout: dict[str, Any]) -> tuple[str, bool]:
         existing = httpx.get(
             f"{self.base}/rest/v1/workouts",
             params={
@@ -325,6 +325,7 @@ class SupabaseGateway:
             raise SupabaseError("Could not match Strava activity") from exc
         started = datetime.fromisoformat(workout["started_at"].replace("Z", "+00:00"))
         match = None
+        duplicate_strava = False
         for candidate in existing.json():
             candidate_started = datetime.fromisoformat(candidate["started_at"].replace("Z", "+00:00"))
             if abs((candidate_started - started).total_seconds()) > 300:
@@ -341,10 +342,20 @@ class SupabaseGateway:
             if candidate.get("garmin_activity_id") and duration_close and distance_close:
                 match = candidate
                 break
+            if candidate.get("strava_activity_id") and duration:
+                overlap_duration_close = (
+                    not candidate_duration
+                    or abs(candidate_duration - duration) <= max(120, duration * .15)
+                )
+                missing_distance = not candidate_distance or not distance
+                if overlap_duration_close and (missing_distance or distance_close):
+                    match = candidate
+                    duplicate_strava = True
+                    break
 
         headers = self._user_write_headers(token)
         try:
-            if match:
+            if match and not duplicate_strava:
                 response = httpx.patch(
                     f"{self.base}/rest/v1/workouts",
                     params={"id": f"eq.{match['id']}"},
@@ -352,16 +363,18 @@ class SupabaseGateway:
                           "strava_activity_id": workout["strava_activity_id"]},
                     headers=headers, timeout=15,
                 )
-            else:
+            elif not match:
                 response = httpx.post(
                     f"{self.base}/rest/v1/workouts",
                     params={"on_conflict": "strava_account_id,strava_activity_id"},
                     json=workout, headers=headers, timeout=15,
                 )
+            else:
+                return match["id"], False
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not store Strava activity") from exc
-        return response.json()[0]["id"]
+        return response.json()[0]["id"], True
 
     def upsert_user_stream(self, token: str, user_id: str,
                            workout_id: str, samples: list[dict[str, Any]]) -> None:

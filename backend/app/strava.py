@@ -220,11 +220,13 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             "avg_speed_mps": activity.get("average_speed"),
             "calories": activity.get("calories"),
         }
-        workout_id = gateway.upsert_strava_workout(token, user_id, workout)
-        if samples:
+        workout_id, store_details = gateway.upsert_strava_workout(
+            token, user_id, workout,
+        )
+        if samples and store_details:
             gateway.upsert_user_stream(token, user_id, workout_id, samples)
         zone_snapshot = heart_rate_zone_snapshot(heart_rate_zones, samples)
-        if zone_snapshot:
+        if zone_snapshot and store_details:
             gateway.insert_user_heart_rate_zone_snapshot(
                 token, user_id, workout_id, zone_snapshot,
             )
