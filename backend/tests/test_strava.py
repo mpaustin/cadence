@@ -1,4 +1,10 @@
-from app.strava import heart_rate_zone_snapshot, normalize_streams
+from app.strava import (
+    activity_richness,
+    heart_rate_zone_snapshot,
+    merge_overlapping_samples,
+    merged_workout_patch,
+    normalize_streams,
+)
 
 
 def test_normalize_streams_uses_cadence_sample_schema_and_derives_grade():
@@ -35,3 +41,45 @@ def test_heart_rate_zone_snapshot_calculates_time_in_each_strava_band():
     assert snapshot["training_method"] == "STRAVA_CUSTOM"
     assert [zone["time_s"] for zone in snapshot["zones"]] == [10.0, 20.0, 30.0]
     assert snapshot["zones"][-1]["max_bpm"] is None
+
+
+def test_merge_overlapping_samples_aligns_complementary_streams_by_start_time():
+    merged = merge_overlapping_samples(
+        [{"t": 0, "power": 180}, {"t": 1, "power": 190}, {"t": 2, "power": 200}],
+        "2026-10-22T22:52:02Z",
+        [{"t": 54, "hr": 120}, {"t": 55, "hr": 125}, {"t": 56, "hr": 130}],
+        "2026-10-22T22:51:08Z",
+        2,
+    )
+
+    assert merged == [
+        {"t": 0, "power": 180, "hr": 120},
+        {"t": 1, "power": 190, "hr": 125},
+        {"t": 2, "power": 200, "hr": 130},
+    ]
+
+
+def test_merged_workout_patch_keeps_rich_ride_and_adds_heart_rate():
+    patch = merged_workout_patch(
+        {"name": "45 min Power Zone", "started_at": "2026-10-22T22:52:02Z",
+         "distance_m": 25000, "moving_time_s": 2700, "avg_power_w": 204,
+         "avg_cadence_rpm": 92, "avg_speed_mps": 9.4},
+        {"name": "Peloton", "started_at": "2026-10-22T22:51:08Z",
+         "distance_m": 0, "moving_time_s": 3031, "avg_heart_rate_bpm": 130,
+         "max_heart_rate_bpm": 162},
+        [{"t": 0, "power": 180, "hr": 120}, {"t": 1, "power": 200, "hr": 140}],
+    )
+
+    assert patch["name"] == "45 min Power Zone"
+    assert patch["moving_time_s"] == 2700
+    assert patch["avg_power_w"] == 204
+    assert patch["avg_heart_rate_bpm"] == 130
+    assert patch["max_heart_rate_bpm"] == 140
+
+
+def test_activity_richness_prefers_peloton_class_data_over_hr_companion():
+    rich = {"name": "45 min Power Zone", "distance": 25000,
+            "average_watts": 204, "average_cadence": 92, "average_speed": 9.4}
+    companion = {"name": "Peloton", "distance": 0, "average_heartrate": 130}
+
+    assert activity_richness(rich) > activity_richness(companion)

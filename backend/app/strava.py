@@ -1,5 +1,6 @@
 """Strava OAuth and activity ingestion."""
 
+from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -103,6 +104,81 @@ def normalize_streams(streams: dict[str, Any]) -> list[dict[str, Any]]:
     return derive_grade(samples)
 
 
+def merge_overlapping_samples(
+    primary: list[dict[str, Any]],
+    primary_started_at: str,
+    secondary: list[dict[str, Any]],
+    secondary_started_at: str,
+    duration_s: float | None = None,
+) -> list[dict[str, Any]]:
+    """Merge complementary streams after aligning their activity start times."""
+    primary_start = datetime.fromisoformat(primary_started_at.replace("Z", "+00:00"))
+    secondary_start = datetime.fromisoformat(secondary_started_at.replace("Z", "+00:00"))
+    offset_s = (secondary_start - primary_start).total_seconds()
+    merged = [dict(sample) for sample in primary]
+    merged.sort(key=lambda sample: float(sample.get("t", 0)))
+    times = [float(sample.get("t", 0)) for sample in merged]
+
+    for sample in secondary:
+        target_time = float(sample.get("t", 0)) + offset_s
+        if target_time < 0 or (duration_s is not None and target_time > duration_s):
+            continue
+        index = bisect_left(times, target_time)
+        nearby = [candidate for candidate in (index - 1, index) if 0 <= candidate < len(times)]
+        nearest = min(nearby, key=lambda candidate: abs(times[candidate] - target_time), default=None)
+        if nearest is None or abs(times[nearest] - target_time) > 1.5:
+            merged.insert(index, {"t": round(target_time, 3)})
+            times.insert(index, target_time)
+            nearest = index
+        for key, value in sample.items():
+            if key != "t" and value is not None and merged[nearest].get(key) is None:
+                merged[nearest][key] = value
+    return merged
+
+
+def workout_richness(workout: dict[str, Any]) -> int:
+    name = str(workout.get("name") or "").strip().lower()
+    return sum((
+        4 if (workout.get("distance_m") or 0) > 0 else 0,
+        4 if workout.get("avg_power_w") is not None else 0,
+        2 if workout.get("avg_cadence_rpm") is not None else 0,
+        1 if (workout.get("avg_speed_mps") or 0) > 0 else 0,
+        2 if name and name not in {"peloton", "ride", "virtual ride"} else 0,
+    ))
+
+
+def activity_richness(activity: dict[str, Any]) -> int:
+    return workout_richness({
+        "name": activity.get("name"),
+        "distance_m": activity.get("distance"),
+        "avg_power_w": activity.get("average_watts"),
+        "avg_cadence_rpm": activity.get("average_cadence"),
+        "avg_speed_mps": activity.get("average_speed"),
+    })
+
+
+def merged_workout_patch(
+    existing: dict[str, Any], incoming: dict[str, Any], samples: list[dict[str, Any]],
+) -> dict[str, Any]:
+    richer = incoming if workout_richness(incoming) > workout_richness(existing) else existing
+    other = existing if richer is incoming else incoming
+    fields = (
+        "started_at", "name", "activity_type", "distance_m", "moving_time_s",
+        "elapsed_time_s", "elevation_gain_m", "avg_heart_rate_bpm",
+        "max_heart_rate_bpm", "avg_power_w", "avg_cadence_rpm",
+        "avg_speed_mps", "calories",
+    )
+    patch = {
+        key: richer.get(key) if richer.get(key) is not None else other.get(key)
+        for key in fields
+    }
+    heart_rates = _metric(samples, "hr")
+    if heart_rates:
+        patch["avg_heart_rate_bpm"] = round(sum(heart_rates) / len(heart_rates))
+        patch["max_heart_rate_bpm"] = round(max(heart_rates))
+    return patch
+
+
 def heart_rate_zone_snapshot(zones_response: dict[str, Any],
                              samples: list[dict[str, Any]]) -> dict[str, Any] | None:
     configuration = zones_response.get("heart_rate") or {}
@@ -159,7 +235,13 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
         heart_rate_zones = zone_response.json()
     except httpx.HTTPError:
         heart_rate_zones = {}
-    after = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
+    window_start = datetime.now(timezone.utc) - timedelta(days=days)
+    if account.get("last_synced_at"):
+        last_synced = datetime.fromisoformat(
+            account["last_synced_at"].replace("Z", "+00:00")
+        )
+        window_start = max(window_start, last_synced - timedelta(days=7))
+    after = int(window_start.timestamp())
     activities: list[dict[str, Any]] = []
     try:
         for page in range(1, 6):
@@ -175,6 +257,10 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
                 break
     except httpx.HTTPError as exc:
         raise StravaError("Could not load activities from Strava") from exc
+
+    # Process the data-rich recording first so a companion heart-rate recording
+    # augments it instead of being overwritten later in the same sync.
+    activities.sort(key=activity_richness, reverse=True)
 
     imported = 0
     for activity in activities:
@@ -220,13 +306,43 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             "avg_speed_mps": activity.get("average_speed"),
             "calories": activity.get("calories"),
         }
-        workout_id, store_details = gateway.upsert_strava_workout(
+        workout_id, store_details, duplicate = gateway.upsert_strava_workout(
             token, user_id, workout,
         )
+        samples_for_zones = samples
+        if duplicate:
+            detail = gateway.workout_detail(token, user_id, workout_id)
+            if detail:
+                existing_workout = detail["workout"]
+                incoming_is_richer = (
+                    workout_richness(workout) > workout_richness(existing_workout)
+                )
+                canonical = workout if incoming_is_richer else existing_workout
+                canonical_samples = samples if incoming_is_richer else detail["samples"]
+                complementary_samples = detail["samples"] if incoming_is_richer else samples
+                complementary_workout = existing_workout if incoming_is_richer else workout
+                if not complementary_workout.get("distance_m"):
+                    complementary_samples = [
+                        {key: value for key, value in sample.items() if key != "speed_mps"}
+                        for sample in complementary_samples
+                    ]
+                merged = merge_overlapping_samples(
+                    canonical_samples,
+                    canonical["started_at"],
+                    complementary_samples,
+                    complementary_workout["started_at"],
+                    canonical.get("moving_time_s") or canonical.get("elapsed_time_s"),
+                )
+                gateway.update_user_workout(
+                    token, user_id, workout_id,
+                    merged_workout_patch(existing_workout, workout, merged),
+                )
+                gateway.upsert_user_stream(token, user_id, workout_id, merged)
+                samples_for_zones = merged
         if samples and store_details:
             gateway.upsert_user_stream(token, user_id, workout_id, samples)
-        zone_snapshot = heart_rate_zone_snapshot(heart_rate_zones, samples)
-        if zone_snapshot and store_details:
+        zone_snapshot = heart_rate_zone_snapshot(heart_rate_zones, samples_for_zones)
+        if zone_snapshot and (store_details or duplicate):
             gateway.insert_user_heart_rate_zone_snapshot(
                 token, user_id, workout_id, zone_snapshot,
             )

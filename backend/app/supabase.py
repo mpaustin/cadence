@@ -308,7 +308,7 @@ class SupabaseGateway:
         return response.json()[0]
 
     def upsert_strava_workout(self, token: str, user_id: str,
-                              workout: dict[str, Any]) -> tuple[str, bool]:
+                              workout: dict[str, Any]) -> tuple[str, bool, bool]:
         existing = httpx.get(
             f"{self.base}/rest/v1/workouts",
             params={
@@ -370,11 +370,23 @@ class SupabaseGateway:
                     json=workout, headers=headers, timeout=15,
                 )
             else:
-                return match["id"], False
+                return match["id"], False, True
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not store Strava activity") from exc
-        return response.json()[0]["id"], True
+        return response.json()[0]["id"], True, False
+
+    def update_user_workout(self, token: str, user_id: str, workout_id: str,
+                            values: dict[str, Any]) -> None:
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/workouts",
+                params={"id": f"eq.{workout_id}", "user_id": f"eq.{user_id}"},
+                json=values, headers=self._user_write_headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not merge overlapping Strava activities") from exc
 
     def upsert_user_stream(self, token: str, user_id: str,
                            workout_id: str, samples: list[dict[str, Any]]) -> None:
