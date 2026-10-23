@@ -45,6 +45,13 @@ type ConnectionResponse = {
   connected: boolean;
   account: { garmin_login: string; last_synced_at: string | null } | null;
 };
+type StravaConnectionResponse = {
+  connected: boolean;
+  account: {
+    athlete_name: string | null;
+    last_synced_at: string | null;
+  } | null;
+};
 type PowerStream = {
   t: number;
   speed_mps?: number;
@@ -474,6 +481,9 @@ function Dashboard({
   const [effortWorkouts, setEffortWorkouts] = useState<Workout[] | null>(null);
   const [loadingWorkouts, setLoadingWorkouts] = useState(true);
   const [connection, setConnection] = useState<ConnectionResponse | null>(null);
+  const [stravaConnection, setStravaConnection] =
+    useState<StravaConnectionResponse | null>(null);
+  const [connectingStrava, setConnectingStrava] = useState(false);
   const [userId, setUserId] = useState("");
   const [error, setError] = useState("");
   const [effortError, setEffortError] = useState("");
@@ -514,16 +524,21 @@ function Dashboard({
   const load = useCallback(async () => {
     setLoadingWorkouts(true);
     try {
-      const [list, linked, me] = await Promise.all([
+      const [list, linked, stravaLinked, me] = await Promise.all([
         api<WorkoutResponse>(
           `/api/workouts?page=${page}`,
           session.access_token,
         ),
         api<ConnectionResponse>("/api/garmin-connection", session.access_token),
+        api<StravaConnectionResponse>(
+          "/api/strava-connection",
+          session.access_token,
+        ),
         api<{ user_id: string }>("/api/me", session.access_token),
       ]);
       setWorkouts(list);
       setConnection(linked);
+      setStravaConnection(stravaLinked);
       setUserId(me.user_id);
       setError("");
     } catch (cause) {
@@ -562,6 +577,44 @@ function Dashboard({
     void loadEffortWorkouts();
   }, [loadEffortWorkouts]);
 
+  useEffect(() => {
+    if (window.location.pathname !== "/strava/callback") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    const expectedState = window.sessionStorage.getItem("strava-oauth-state");
+    window.history.replaceState({}, "", "/");
+    if (!code || !state || state !== expectedState) {
+      setSyncError("Strava authorization could not be verified. Please try again.");
+      return;
+    }
+    window.sessionStorage.removeItem("strava-oauth-state");
+    let cancelled = false;
+    setConnectingStrava(true);
+    void api<StravaConnectionResponse>(
+      "/api/strava/connect",
+      session.access_token,
+      { method: "POST", body: { code } },
+    )
+      .then(async (result) => {
+        if (cancelled) return;
+        setStravaConnection(result);
+        await Promise.all([load(), loadEffortWorkouts()]);
+      })
+      .catch((cause) => {
+        if (!cancelled)
+          setSyncError(
+            cause instanceof Error ? cause.message : "Could not connect Strava.",
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setConnectingStrava(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [load, loadEffortWorkouts, session.access_token]);
+
   useEffect(
     () => () => {
       syncPollGeneration.current += 1;
@@ -569,10 +622,40 @@ function Dashboard({
     [],
   );
 
+  async function connectStrava() {
+    setSyncError("");
+    setConnectingStrava(true);
+    try {
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      const state = Array.from(bytes, (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      window.sessionStorage.setItem("strava-oauth-state", state);
+      const redirectUri = `${window.location.origin}/strava/callback`;
+      const result = await api<{ url: string }>(
+        `/api/strava/authorize-url?redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`,
+        session.access_token,
+      );
+      window.location.assign(result.url);
+    } catch (cause) {
+      setConnectingStrava(false);
+      setSyncError(
+        cause instanceof Error ? cause.message : "Could not connect Strava.",
+      );
+    }
+  }
+
   async function refreshFromGarmin() {
     const generation = ++syncPollGeneration.current;
     setSyncError("");
     try {
+      if (stravaConnection?.connected) {
+        await api<{ workouts_processed: number }>(
+          "/api/strava/sync",
+          session.access_token,
+          { method: "POST", body: {} },
+        );
+      }
       let request = await api<SyncRequest>(
         "/api/sync-requests",
         session.access_token,
@@ -740,13 +823,28 @@ function Dashboard({
             )}
           </h1>
           <div className="page-heading-actions">
+            {stravaConnection?.connected === false && (
+              <button
+                className="strava-trigger"
+                type="button"
+                disabled={connectingStrava}
+                onClick={() => void connectStrava()}
+              >
+                {connectingStrava && (
+                  <span className="loading-spinner" aria-hidden="true" />
+                )}
+                <strong>
+                  {connectingStrava ? "Connecting" : "Connect Strava"}
+                </strong>
+              </button>
+            )}
             <button
               className="sync-trigger"
               type="button"
               disabled={
                 syncRequest?.status === "pending" ||
                 syncRequest?.status === "running" ||
-                connection?.connected === false
+                connection?.connected === false || connectingStrava
               }
               onClick={() => void refreshFromGarmin()}
             >
@@ -932,8 +1030,8 @@ function Dashboard({
                       <span className="empty-icon">↝</span>
                       <strong>No workouts yet</strong>
                       <p>
-                        Once GarminDB syncs, your activities will appear here
-                        automatically.
+                        Once Garmin or Strava syncs, your activities will appear
+                        here automatically.
                       </p>
                     </td>
                   </tr>

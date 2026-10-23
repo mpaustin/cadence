@@ -15,7 +15,8 @@ export async function api<T>(
     if (response.status === 401)
       throw new Error("Your session expired. Sign in again.");
     if (response.status === 404) throw new Error("Workout not found.");
-    throw new Error("Could not load data from the API.");
+    const payload = await response.json().catch(() => null);
+    throw new Error(payload?.detail || "Could not load data from the API.");
   }
   return response.json() as Promise<T>;
 }

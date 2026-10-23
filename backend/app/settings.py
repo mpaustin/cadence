@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     garmin_timezone: str = "America/Chicago"
     garmin_cli: str = "garmindb_cli.py"
     garmin_sync_interval_minutes: int = Field(default=5, ge=1)
+    strava_client_id: str = ""
+    strava_client_secret: str = ""
 
 
 @lru_cache

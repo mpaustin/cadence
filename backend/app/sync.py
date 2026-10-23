@@ -14,6 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .settings import Settings, get_settings
+from .strava import sync_account as sync_strava_account
 from .streams import average_metric, read_samples
 from .supabase import SupabaseGateway
 
@@ -206,6 +207,19 @@ def main() -> None:
     request = gateway.claim_pending_sync_request(settings.garmin_owner_user_id)
     try:
         count = sync(settings, skip_download=args.skip_download)
+        if settings.strava_client_id and settings.strava_client_secret:
+            gateway = SupabaseGateway(settings)
+            strava_account = gateway.strava_account(
+                settings.supabase_service_role_key,
+                settings.garmin_owner_user_id,
+            )
+            if strava_account:
+                count += sync_strava_account(
+                    settings,
+                    gateway,
+                    settings.supabase_service_role_key,
+                    settings.garmin_owner_user_id,
+                )
     except Exception as exc:
         if request:
             try:

@@ -33,6 +33,11 @@ class SupabaseGateway:
             }
         return headers
 
+    def _user_write_headers(self, token: str) -> dict[str, str]:
+        headers = self._headers(token)
+        headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+        return headers
+
     def user_id_for_token(self, token: str) -> str | None:
         try:
             response = httpx.get(f"{self.base}/auth/v1/user", headers=self._headers(token), timeout=10)
@@ -241,6 +246,163 @@ class SupabaseGateway:
             raise SupabaseError("Could not load Garmin connection") from exc
         rows = response.json()
         return rows[0] if rows else None
+
+    def strava_account(self, token: str, user_id: str,
+                       *, include_tokens: bool = False) -> dict[str, Any] | None:
+        fields = "id,athlete_id,athlete_name,expires_at,last_synced_at"
+        if include_tokens:
+            fields += ",access_token,refresh_token"
+        try:
+            response = httpx.get(
+                f"{self.base}/rest/v1/strava_accounts",
+                params={"select": fields, "user_id": f"eq.{user_id}", "limit": "1"},
+                headers=self._headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not load Strava connection") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
+    def upsert_strava_account(self, token: str, user_id: str,
+                              oauth: dict[str, Any]) -> dict[str, Any]:
+        athlete = oauth.get("athlete") or {}
+        athlete_name = " ".join(
+            part for part in [athlete.get("firstname"), athlete.get("lastname")] if part
+        ) or None
+        payload = {
+            "user_id": user_id,
+            "athlete_id": athlete["id"],
+            "athlete_name": athlete_name,
+            "access_token": oauth["access_token"],
+            "refresh_token": oauth["refresh_token"],
+            "expires_at": datetime.fromtimestamp(oauth["expires_at"], timezone.utc).isoformat(),
+        }
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/strava_accounts",
+                params={"on_conflict": "user_id"}, json=payload,
+                headers=self._user_write_headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not save Strava connection") from exc
+        return response.json()[0]
+
+    def update_strava_tokens(self, token: str, account_id: str,
+                             oauth: dict[str, Any]) -> dict[str, Any]:
+        payload = {
+            "access_token": oauth["access_token"],
+            "refresh_token": oauth["refresh_token"],
+            "expires_at": datetime.fromtimestamp(oauth["expires_at"], timezone.utc).isoformat(),
+        }
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/strava_accounts",
+                params={"id": f"eq.{account_id}"}, json=payload,
+                headers=self._user_write_headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not refresh Strava connection") from exc
+        return response.json()[0]
+
+    def upsert_strava_workout(self, token: str, user_id: str,
+                              workout: dict[str, Any]) -> str:
+        existing = httpx.get(
+            f"{self.base}/rest/v1/workouts",
+            params={
+                "select": "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id",
+                "user_id": f"eq.{user_id}",
+                "started_at": f"gte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) - timedelta(minutes=5)).isoformat()}",
+                "order": "started_at.asc", "limit": "10",
+            },
+            headers=self._headers(token), timeout=15,
+        )
+        try:
+            existing.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not match Strava activity") from exc
+        started = datetime.fromisoformat(workout["started_at"].replace("Z", "+00:00"))
+        match = None
+        for candidate in existing.json():
+            candidate_started = datetime.fromisoformat(candidate["started_at"].replace("Z", "+00:00"))
+            if abs((candidate_started - started).total_seconds()) > 300:
+                continue
+            if candidate.get("strava_activity_id") == workout["strava_activity_id"]:
+                match = candidate
+                break
+            candidate_duration = candidate.get("moving_time_s") or candidate.get("elapsed_time_s")
+            duration = workout.get("moving_time_s") or workout.get("elapsed_time_s")
+            duration_close = not candidate_duration or not duration or abs(candidate_duration - duration) <= max(120, duration * .08)
+            candidate_distance = candidate.get("distance_m")
+            distance = workout.get("distance_m")
+            distance_close = not candidate_distance or not distance or abs(candidate_distance - distance) <= max(500, distance * .05)
+            if candidate.get("garmin_activity_id") and duration_close and distance_close:
+                match = candidate
+                break
+
+        headers = self._user_write_headers(token)
+        try:
+            if match:
+                response = httpx.patch(
+                    f"{self.base}/rest/v1/workouts",
+                    params={"id": f"eq.{match['id']}"},
+                    json={"strava_account_id": workout["strava_account_id"],
+                          "strava_activity_id": workout["strava_activity_id"]},
+                    headers=headers, timeout=15,
+                )
+            else:
+                response = httpx.post(
+                    f"{self.base}/rest/v1/workouts",
+                    params={"on_conflict": "strava_account_id,strava_activity_id"},
+                    json=workout, headers=headers, timeout=15,
+                )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not store Strava activity") from exc
+        return response.json()[0]["id"]
+
+    def upsert_user_stream(self, token: str, user_id: str,
+                           workout_id: str, samples: list[dict[str, Any]]) -> None:
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/workout_streams",
+                params={"on_conflict": "workout_id"},
+                json={"workout_id": workout_id, "user_id": user_id, "samples": samples},
+                headers=self._user_write_headers(token), timeout=30,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not store Strava activity samples") from exc
+
+    def insert_user_heart_rate_zone_snapshot(
+        self, token: str, user_id: str, workout_id: str, snapshot: dict[str, Any],
+    ) -> None:
+        headers = self._user_write_headers(token)
+        headers["Prefer"] = "resolution=ignore-duplicates,return=minimal"
+        try:
+            response = httpx.post(
+                f"{self.base}/rest/v1/workout_heart_rate_zones",
+                params={"on_conflict": "workout_id"},
+                json={"workout_id": workout_id, "user_id": user_id, **snapshot},
+                headers=headers, timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not store Strava heart-rate zones") from exc
+
+    def mark_strava_synced(self, token: str, account_id: str) -> None:
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/strava_accounts",
+                params={"id": f"eq.{account_id}"},
+                json={"last_synced_at": datetime.now(timezone.utc).isoformat()},
+                headers=self._user_write_headers(token), timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not update Strava sync status") from exc
 
     def request_sync(self, token: str, user_id: str) -> dict[str, Any]:
         headers = self._headers(token)

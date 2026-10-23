@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from .settings import get_settings
+from .strava import StravaError, authorization_url, exchange_code, sync_account
 from .supabase import SupabaseError, SupabaseGateway
 
 app = FastAPI(title="Cycling Assistant API", version="0.1.0")
@@ -49,6 +50,10 @@ class PowerProfileInput(BaseModel):
 
 class WorkoutPowerSettingsInput(PowerProfileInput):
     use_for_future: bool = False
+
+
+class StravaConnectInput(BaseModel):
+    code: str = Field(min_length=1, max_length=500)
 
 
 @app.post("/api/workouts/{workout_id}/power-settings")
@@ -159,6 +164,58 @@ def garmin_connection(auth: Annotated[tuple[str, str], Depends(authenticated_use
     except SupabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"connected": bool(account), "account": account}
+
+
+@app.get("/api/strava-connection")
+def strava_connection(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    try:
+        account = SupabaseGateway(get_settings()).strava_account(token, user_id)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"connected": bool(account), "account": account}
+
+
+@app.get("/api/strava/authorize-url")
+def strava_authorize_url(
+    redirect_uri: Annotated[str, Query(min_length=1, max_length=1000)],
+    state: Annotated[str, Query(min_length=16, max_length=200)],
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+) -> dict[str, str]:
+    del auth
+    try:
+        return {"url": authorization_url(get_settings(), redirect_uri, state)}
+    except StravaError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/strava/connect")
+def connect_strava(
+    request: StravaConnectInput,
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+) -> dict:
+    token, user_id = auth
+    settings = get_settings()
+    gateway = SupabaseGateway(settings)
+    try:
+        oauth = exchange_code(settings, request.code)
+        gateway.upsert_strava_account(token, user_id, oauth)
+        imported = sync_account(settings, gateway, token, user_id)
+        account = gateway.strava_account(token, user_id)
+    except (StravaError, SupabaseError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"connected": True, "account": account, "workouts_processed": imported}
+
+
+@app.post("/api/strava/sync")
+def sync_strava(auth: Annotated[tuple[str, str], Depends(authenticated_user)]) -> dict:
+    token, user_id = auth
+    settings = get_settings()
+    try:
+        imported = sync_account(settings, SupabaseGateway(settings), token, user_id)
+    except (StravaError, SupabaseError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"workouts_processed": imported}
 
 
 @app.post("/api/sync-requests")

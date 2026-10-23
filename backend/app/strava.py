@@ -1,0 +1,233 @@
+"""Strava OAuth and activity ingestion."""
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+
+from .settings import Settings
+from .streams import compress_paused_time, derive_grade
+from .supabase import SupabaseGateway
+
+STRAVA_API = "https://www.strava.com/api/v3"
+STRAVA_OAUTH = "https://www.strava.com/oauth"
+
+
+class StravaError(RuntimeError):
+    pass
+
+
+def authorization_url(settings: Settings, redirect_uri: str, state: str) -> str:
+    if not settings.strava_client_id:
+        raise StravaError("Strava is not configured yet")
+    query = urlencode({
+        "client_id": settings.strava_client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "approval_prompt": "auto",
+        "scope": "read,activity:read_all,profile:read_all",
+        "state": state,
+    })
+    return f"{STRAVA_OAUTH}/authorize?{query}"
+
+
+def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
+    if not settings.strava_client_id or not settings.strava_client_secret:
+        raise StravaError("Strava is not configured yet")
+    try:
+        response = httpx.post(
+            f"{STRAVA_OAUTH}/token",
+            data={
+                "client_id": settings.strava_client_id,
+                "client_secret": settings.strava_client_secret,
+                "code": code,
+                "grant_type": "authorization_code",
+            },
+            timeout=20,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise StravaError("Strava could not authorize this account") from exc
+    return response.json()
+
+
+def refresh_access_token(settings: Settings, refresh_token: str) -> dict[str, Any]:
+    try:
+        response = httpx.post(
+            f"{STRAVA_OAUTH}/token",
+            data={
+                "client_id": settings.strava_client_id,
+                "client_secret": settings.strava_client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+            timeout=20,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise StravaError("Strava needs to be reconnected") from exc
+    return response.json()
+
+
+def _metric(samples: list[dict[str, Any]], key: str) -> list[float]:
+    return [float(sample[key]) for sample in samples if sample.get(key) is not None]
+
+
+def normalize_streams(streams: dict[str, Any]) -> list[dict[str, Any]]:
+    stream_data = {
+        key: value.get("data", []) for key, value in streams.items()
+        if isinstance(value, dict)
+    }
+    count = max((len(values) for values in stream_data.values()), default=0)
+    samples = []
+    for index in range(count):
+        def value(key: str) -> Any:
+            values = stream_data.get(key, [])
+            return values[index] if index < len(values) else None
+
+        latlng = value("latlng")
+        sample = {
+            "t": round(float(value("time") or 0), 3),
+            "distance_m": value("distance"),
+            "hr": value("heartrate"),
+            "power": value("watts"),
+            "cadence": value("cadence"),
+            "speed_mps": value("velocity_smooth"),
+            "altitude_m": value("altitude"),
+            "temperature_c": value("temp"),
+            "latitude": latlng[0] if latlng else None,
+            "longitude": latlng[1] if latlng else None,
+        }
+        samples.append({key: item for key, item in sample.items() if item is not None})
+    return derive_grade(samples)
+
+
+def heart_rate_zone_snapshot(zones_response: dict[str, Any],
+                             samples: list[dict[str, Any]]) -> dict[str, Any] | None:
+    configuration = zones_response.get("heart_rate") or {}
+    bands = configuration.get("zones") or []
+    if not bands:
+        return None
+    totals = [0.0] * len(bands)
+    for index, sample in enumerate(samples[:-1]):
+        heart_rate = sample.get("hr")
+        if heart_rate is None:
+            continue
+        duration = max(0, min(30, samples[index + 1]["t"] - sample["t"]))
+        for zone_index, band in enumerate(bands):
+            maximum = band.get("max")
+            if heart_rate >= band.get("min", 0) and (maximum in (None, -1) or heart_rate <= maximum):
+                totals[zone_index] += duration
+                break
+    zones = []
+    for index, band in enumerate(bands):
+        maximum = band.get("max")
+        zones.append({
+            "zone": index + 1,
+            "min_bpm": int(band["min"]),
+            "max_bpm": int(maximum) if maximum not in (None, -1) else None,
+            "time_s": round(totals[index], 3),
+        })
+    final_maximum = zones[-1]["max_bpm"]
+    return {
+        "training_method": "STRAVA_CUSTOM" if configuration.get("custom_zones") else "STRAVA_DEFAULT",
+        "sport": "CYCLING",
+        "max_heart_rate_bpm": final_maximum,
+        "resting_heart_rate_bpm": None,
+        "lactate_threshold_heart_rate_bpm": None,
+        "zones": zones,
+    }
+
+
+def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
+                 user_id: str, *, days: int = 120) -> int:
+    account = gateway.strava_account(token, user_id, include_tokens=True)
+    if not account:
+        raise StravaError("Connect Strava before syncing")
+    expires_at = datetime.fromisoformat(account["expires_at"].replace("Z", "+00:00"))
+    if expires_at <= datetime.now(timezone.utc) + timedelta(minutes=5):
+        refreshed = refresh_access_token(settings, account["refresh_token"])
+        account = gateway.update_strava_tokens(token, account["id"], refreshed)
+
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    try:
+        zone_response = httpx.get(
+            f"{STRAVA_API}/athlete/zones", headers=headers, timeout=20,
+        )
+        zone_response.raise_for_status()
+        heart_rate_zones = zone_response.json()
+    except httpx.HTTPError:
+        heart_rate_zones = {}
+    after = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
+    activities: list[dict[str, Any]] = []
+    try:
+        for page in range(1, 6):
+            response = httpx.get(
+                f"{STRAVA_API}/athlete/activities",
+                params={"after": after, "page": page, "per_page": 100},
+                headers=headers, timeout=30,
+            )
+            response.raise_for_status()
+            batch = response.json()
+            activities.extend(batch)
+            if len(batch) < 100:
+                break
+    except httpx.HTTPError as exc:
+        raise StravaError("Could not load activities from Strava") from exc
+
+    imported = 0
+    for activity in activities:
+        if activity.get("type") not in {"Ride", "VirtualRide", "EBikeRide", "Handcycle"}:
+            continue
+        activity_id = str(activity["id"])
+        try:
+            response = httpx.get(
+                f"{STRAVA_API}/activities/{activity_id}/streams",
+                params={
+                    "keys": "time,distance,latlng,altitude,velocity_smooth,heartrate,cadence,watts,temp",
+                    "key_by_type": "true",
+                },
+                headers=headers, timeout=30,
+            )
+            response.raise_for_status()
+            samples = normalize_streams(response.json())
+        except httpx.HTTPError:
+            samples = []
+
+        samples = compress_paused_time(
+            samples, activity.get("elapsed_time"), activity.get("moving_time")
+        )
+        heart_rates = _metric(samples, "hr")
+        powers = _metric(samples, "power")
+        cadences = _metric(samples, "cadence")
+        workout = {
+            "user_id": user_id,
+            "strava_account_id": account["id"],
+            "strava_activity_id": activity_id,
+            "source": "strava",
+            "started_at": activity["start_date"],
+            "name": activity.get("name") or "Strava ride",
+            "activity_type": "cycling",
+            "distance_m": activity.get("distance"),
+            "moving_time_s": activity.get("moving_time"),
+            "elapsed_time_s": activity.get("elapsed_time"),
+            "elevation_gain_m": activity.get("total_elevation_gain"),
+            "avg_heart_rate_bpm": round(activity.get("average_heartrate")) if activity.get("average_heartrate") is not None else (round(sum(heart_rates) / len(heart_rates)) if heart_rates else None),
+            "max_heart_rate_bpm": round(activity.get("max_heartrate")) if activity.get("max_heartrate") is not None else (round(max(heart_rates)) if heart_rates else None),
+            "avg_power_w": round(activity.get("average_watts")) if activity.get("average_watts") is not None else (round(sum(powers) / len(powers)) if powers else None),
+            "avg_cadence_rpm": round(sum(cadences) / len(cadences), 1) if cadences else None,
+            "avg_speed_mps": activity.get("average_speed"),
+            "calories": activity.get("calories"),
+        }
+        workout_id = gateway.upsert_strava_workout(token, user_id, workout)
+        if samples:
+            gateway.upsert_user_stream(token, user_id, workout_id, samples)
+        zone_snapshot = heart_rate_zone_snapshot(heart_rate_zones, samples)
+        if zone_snapshot:
+            gateway.insert_user_heart_rate_zone_snapshot(
+                token, user_id, workout_id, zone_snapshot,
+            )
+        imported += 1
+    gateway.mark_strava_synced(token, account["id"])
+    return imported

@@ -5,18 +5,19 @@ A private cycling log with a Python API, a React frontend, Supabase Auth and Pos
 ## Architecture
 
 ```text
-Garmin device → Garmin Connect → GarminDB (local scheduled pull)
-                                   ↓
-                            GarminDB SQLite
-                                   ↓
-                         Python sync worker → Supabase Postgres
-                                                      ↑
+Garmin device → Garmin Connect → GarminDB ─┐
+Peloton → Strava OAuth/API ────────────────┼→ Supabase Postgres
+                                           ↑
 React + Vite → Supabase Auth → FastAPI (validates token) ─┘
 ```
 
 The worker is assigned to one Supabase Auth user ID through `GARMIN_OWNER_USER_ID`. It reads the Garmin login from GarminDB's local config after GarminDB signs in. Only the server-side worker can write Garmin account bindings and workouts. Authenticated users can add or update their own FTP records through the API; Postgres row-level security keeps those records private. Browser and API reads use the user's Supabase token and row-level security. Garmin credentials stay on the machine running GarminDB.
 
-GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. The **Refresh** button queues an on-demand pull for the local worker, which processes it on its next check and reports progress in the app. The Mac running GarminDB must be awake and signed in. The official Garmin Activity API has push support, but its developer program currently requires approval and is aimed at business use. Strava is an optional later adapter if a Strava subscription and API app are available.
+GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. Strava supplies cycling workouts that Garmin did not record, including Peloton rides posted to Strava. Cadence matches simultaneous Garmin and Strava records using start time, duration, and distance, preserving the richer Garmin workout instead of creating a duplicate. The **Refresh** button pulls Strava immediately and queues an on-demand Garmin pull. The local scheduled worker also checks both services every five minutes while the Mac is awake and signed in.
+
+## Connect Strava
+
+Create a Strava API application and set its callback domain to the deployed Cadence hostname. Add `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` to both `backend/.env` and the Vercel project. Apply the Supabase migrations and redeploy. A **Connect Strava** button then appears beside Refresh. Authorization imports recent cycling activities and stores their metric streams; later Refresh actions and local scheduled runs keep the account current. Peloton should continue posting directly to Strava.
 
 ## Run the app
 
