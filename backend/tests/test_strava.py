@@ -1,5 +1,6 @@
 from app.strava import (
     activity_richness,
+    actual_average_power,
     heart_rate_zone_snapshot,
     merge_overlapping_samples,
     merged_workout_patch,
@@ -80,10 +81,26 @@ def test_merged_workout_patch_keeps_rich_ride_and_adds_heart_rate():
 
 def test_activity_richness_prefers_peloton_class_data_over_hr_companion():
     rich = {"name": "45 min Power Zone", "distance": 25000,
-            "average_watts": 204, "average_cadence": 92, "average_speed": 9.4}
+            "average_watts": 204, "device_watts": True,
+            "average_cadence": 92, "average_speed": 9.4}
     companion = {"name": "Peloton", "distance": 0, "average_heartrate": 130}
 
     assert activity_richness(rich) > activity_richness(companion)
+
+
+def test_actual_average_power_rejects_strava_estimate_without_power_stream():
+    assert actual_average_power(
+        {"average_watts": 186.5, "device_watts": False}, []
+    ) is None
+
+
+def test_actual_average_power_accepts_device_or_stream_power():
+    assert actual_average_power(
+        {"average_watts": 204.1, "device_watts": True}, []
+    ) == 204
+    assert actual_average_power(
+        {"average_watts": 999, "device_watts": False}, [180, 200]
+    ) == 190
 
 
 def test_stream_richness_prefers_full_ride_stream():

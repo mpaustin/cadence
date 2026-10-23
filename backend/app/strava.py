@@ -162,10 +162,20 @@ def activity_richness(activity: dict[str, Any]) -> int:
     return workout_richness({
         "name": activity.get("name"),
         "distance_m": activity.get("distance"),
-        "avg_power_w": activity.get("average_watts"),
+        "avg_power_w": (
+            activity.get("average_watts") if activity.get("device_watts") is True else None
+        ),
         "avg_cadence_rpm": activity.get("average_cadence"),
         "avg_speed_mps": activity.get("average_speed"),
     })
+
+
+def actual_average_power(activity: dict[str, Any], powers: list[float]) -> int | None:
+    if powers:
+        return round(sum(powers) / len(powers))
+    if activity.get("device_watts") is True and activity.get("average_watts") is not None:
+        return round(activity["average_watts"])
+    return None
 
 
 def merged_workout_patch(
@@ -317,7 +327,7 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             "elevation_gain_m": activity.get("total_elevation_gain"),
             "avg_heart_rate_bpm": round(activity.get("average_heartrate")) if activity.get("average_heartrate") is not None else (round(sum(heart_rates) / len(heart_rates)) if heart_rates else None),
             "max_heart_rate_bpm": round(activity.get("max_heartrate")) if activity.get("max_heartrate") is not None else (round(max(heart_rates)) if heart_rates else None),
-            "avg_power_w": round(activity.get("average_watts")) if activity.get("average_watts") is not None else (round(sum(powers) / len(powers)) if powers else None),
+            "avg_power_w": actual_average_power(activity, powers),
             "avg_cadence_rpm": round(sum(cadences) / len(cadences), 1) if cadences else None,
             "avg_speed_mps": activity.get("average_speed"),
             "calories": activity.get("calories"),
