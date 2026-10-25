@@ -120,7 +120,7 @@ def workouts(auth: Annotated[tuple[str, str], Depends(authenticated_user)], page
         rows, total = SupabaseGateway(get_settings()).list_workouts(token, user_id, page)
     except SupabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"items": rows, "total": total, "page": page, "page_size": 50}
+    return {"items": rows, "total": total, "page": page, "page_size": 20}
 
 
 @app.get("/api/weekly-effort-source")

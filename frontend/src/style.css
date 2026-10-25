@@ -871,6 +871,53 @@ tbody tr:hover {
   .weekly-effort-skeleton {
     height: 200px;
   }
+  .workout-table {
+    min-width: 650px;
+    table-layout: fixed;
+  }
+  .workout-table th {
+    padding: 10px 7px;
+    font-size: 8px;
+    letter-spacing: 0.055em;
+  }
+  .workout-table td {
+    padding: 11px 7px;
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+  .workout-table th:nth-child(1),
+  .workout-table td:nth-child(1) {
+    width: 78px;
+  }
+  .workout-table th:nth-child(2),
+  .workout-table td:nth-child(2) {
+    width: 154px;
+  }
+  .workout-table th:nth-child(3),
+  .workout-table td:nth-child(3) {
+    width: 68px;
+  }
+  .workout-table th:nth-child(n + 4),
+  .workout-table td:nth-child(n + 4) {
+    width: 62px;
+  }
+  .workout-table .name-cell,
+  .workout-table .workout-link {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .workout-table .workout-link {
+    display: block;
+  }
+  .pagination {
+    padding-top: 12px;
+    font-size: 10px;
+  }
+  .pagination button {
+    padding: 7px 9px;
+    font-size: 10px;
+  }
 }
 
 .workout-link {

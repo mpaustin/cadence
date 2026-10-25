@@ -1039,10 +1039,10 @@ function Dashboard({
               </tbody>
             </table>
           </div>
-          {total > 50 && (
+          {total > (workouts?.page_size ?? 20) && (
             <nav className="pagination" aria-label="Workout pages">
               <span>
-                Page {page} of {Math.ceil(total / 50)}
+                Page {page} of {Math.ceil(total / (workouts?.page_size ?? 20))}
               </span>
               <div>
                 <button
@@ -1052,7 +1052,10 @@ function Dashboard({
                   ← Previous
                 </button>
                 <button
-                  disabled={loadingWorkouts || page * 50 >= total}
+                  disabled={
+                    loadingWorkouts ||
+                    page * (workouts?.page_size ?? 20) >= total
+                  }
                   onClick={() => setPage(page + 1)}
                 >
                   Next →

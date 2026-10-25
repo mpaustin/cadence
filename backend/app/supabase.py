@@ -48,7 +48,7 @@ class SupabaseGateway:
             return None
         return response.json().get("id")
 
-    def list_workouts(self, token: str, user_id: str, page: int, page_size: int = 50) -> tuple[list[dict[str, Any]], int]:
+    def list_workouts(self, token: str, user_id: str, page: int, page_size: int = 20) -> tuple[list[dict[str, Any]], int]:
         params = {
             "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w",
             "user_id": f"eq.{user_id}",
