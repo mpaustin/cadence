@@ -50,7 +50,7 @@ class SupabaseGateway:
 
     def list_workouts(self, token: str, user_id: str, page: int, page_size: int = 20) -> tuple[list[dict[str, Any]], int]:
         params = {
-            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w",
+            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w,power_load,power_load_estimated,avg_estimated_power_w,power_calculation_version",
             "user_id": f"eq.{user_id}",
             "order": "started_at.desc",
             "limit": str(page_size),
@@ -67,7 +67,7 @@ class SupabaseGateway:
     def list_workouts_since(self, token: str, user_id: str,
                             started_at: str, limit: int = 200) -> list[dict[str, Any]]:
         params = {
-            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w",
+            "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elevation_gain_m,avg_heart_rate_bpm,avg_power_w,power_load,power_load_estimated,avg_estimated_power_w,power_calculation_version",
             "user_id": f"eq.{user_id}",
             "started_at": f"gte.{started_at}",
             "order": "started_at.desc",

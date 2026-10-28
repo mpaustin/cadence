@@ -73,6 +73,21 @@ For rides without recorded power, the detail page offers an **Estimated power** 
 The **Est. avg power** workout tile averages the available estimated power samples shown by the curve, including zero-watt samples. It is omitted when the ride has measured power or no usable estimated samples.
 The workout list uses this same calculation in its **Avg power** column, marking calculated values with `(est)`; recorded power appears without that marker.
 
+The dashboard reads stored power load and average estimated power from workout
+summaries. Database triggers refresh these derived values when streams, workout
+dates, FTP history, or workout weight snapshots change, including writes from
+Garmin and Strava. Future weight defaults keep the existing snapshot behavior.
+The database FTP date selection uses `America/Chicago`, matching the deployed
+API's `GARMIN_TIMEZONE`; keep these aligned if changing the app timezone.
+`power_calculation_version = 1` marks a completed calculation, including a valid
+null result. Only rows without that marker fall back to browser stream fetching.
+
+After applying `20261028000000_stored_power_load.sql`, run
+`backend/.venv/bin/python backend/scripts/backfill_power.py` with `SUPABASE_URL`
+and a secret `SUPABASE_ACCESS_TOKEN` available. Each workout commits separately;
+rerunning resumes missing rows. Use `--all` to recompute the full history.
+The script changes only derived cache columns.
+
 ## Verify
 
 ```bash
@@ -81,6 +96,21 @@ cd backend
 cd ../frontend
 npm run build
 ```
+
+Run the browser calculation tests with `node --experimental-strip-types --test
+frontend/tests/*.test.mjs` from the repository root. To compare the database
+implementation with browser TypeScript fixtures and exercise recomputation using
+isolated fixtures that are rolled back, run from `backend`:
+`RUN_SUPABASE_POWER_TESTS=1 .venv/bin/pytest tests/test_stored_power.py` with a
+secret `SUPABASE_ACCESS_TOKEN`. The baseline helper in
+`frontend/tests/storedPowerBaseline.mjs` also accepts a private input snapshot and
+output filename with `TZ=America/Chicago` for full-history and weekly audits.
+Pass an after-backfill snapshot as the third argument to verify unchanged inputs,
+exact stored-value parity, and the same 12 weekly totals. Snapshots contain private
+workout data; keep them outside the repository.
+With Python Playwright and Chromium installed, serve the built frontend and run
+`python frontend/tests/storedPower.browser.py` to check cache hits, calculated nulls,
+legacy fallback, FTP refresh, and mobile rows using isolated fixture responses.
 
 Supabase project: https://supabase.com/dashboard/project/pooufandxpcgiafkvyij
 

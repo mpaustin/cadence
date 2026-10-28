@@ -29,6 +29,10 @@ type Workout = {
   elevation_gain_m: number | null;
   avg_heart_rate_bpm: number | null;
   avg_power_w: number | null;
+  power_load?: number | null;
+  power_load_estimated?: boolean | null;
+  avg_estimated_power_w?: number | null;
+  power_calculation_version?: number | null;
 };
 type WorkoutResponse = {
   items: Workout[];
@@ -705,7 +709,7 @@ function Dashboard({
     setPowerLoads({});
     setEstimatingPower(true);
     setPowerError(false);
-    const candidates = Array.from(
+    const allWorkouts = Array.from(
       new Map(
         [...effortWorkouts, ...listedWorkouts.items].map((workout) => [
           workout.id,
@@ -713,6 +717,23 @@ function Dashboard({
         ]),
       ).values(),
     );
+    const storedLoads: Record<string, ListedPowerLoad> = {};
+    const storedAverages: Record<string, number | null> = {};
+    for (const workout of allWorkouts) {
+      if (workout.power_calculation_version == null) continue;
+      storedLoads[workout.id] = {
+        value: workout.power_load ?? null,
+        estimated: workout.power_load_estimated ?? false,
+      };
+      storedAverages[workout.id] = workout.avg_estimated_power_w ?? null;
+    }
+    setPowerLoads(storedLoads);
+    setEstimatedPower(storedAverages);
+    // Calculated null is final. Fetch streams only for legacy/uncomputed rows.
+    const candidates = allWorkouts.filter(
+      (workout) => workout.power_calculation_version == null,
+    );
+    setEstimatingPower(candidates.length > 0);
 
     async function estimateListedWorkouts() {
       try {
@@ -1070,7 +1091,9 @@ function Dashboard({
           session={session}
           records={ftpRecords}
           onClose={() => setFtpModalOpen(false)}
-          onSaved={loadFtp}
+          onSaved={async () => {
+            await Promise.all([loadFtp(), load(), loadEffortWorkouts()]);
+          }}
         />
       )}
     </div>
