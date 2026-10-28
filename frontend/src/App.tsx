@@ -5,6 +5,8 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
@@ -118,10 +120,12 @@ function WeeklyEffortChart({
   workouts,
   powerLoads,
   loading,
+  onActiveWeekChange,
 }: {
   workouts: Workout[];
   powerLoads: Record<string, ListedPowerLoad>;
   loading: boolean;
+  onActiveWeekChange?: (weekStart: number | null) => void;
 }) {
   const chartElement = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(1000);
@@ -212,6 +216,29 @@ function WeeklyEffortChart({
 
   const activeIndex = hovered ?? selected ?? chart.points.length - 1;
   const active = chart.points[activeIndex];
+  const highlightedWeek = hovered ?? selected;
+  const highlightedWeekStart =
+    highlightedWeek == null
+      ? null
+      : (chart.points[highlightedWeek]?.start.getTime() ?? null);
+  useEffect(() => {
+    onActiveWeekChange?.(highlightedWeekStart);
+  }, [highlightedWeekStart, onActiveWeekChange]);
+  useEffect(() => () => onActiveWeekChange?.(null), [onActiveWeekChange]);
+
+  const nearestIndex = (event: ReactPointerEvent | ReactMouseEvent) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width) return null;
+    const x = ((event.clientX - rect.left) / rect.width) * width;
+    const ratio = (x - chart.left) / chart.plotWidth;
+    return Math.max(
+      0,
+      Math.min(
+        chart.points.length - 1,
+        Math.round(ratio * (chart.points.length - 1)),
+      ),
+    );
+  };
   const activeEnd = new Date(active.start);
   activeEnd.setDate(activeEnd.getDate() + 6);
   const weekLabel = `${active.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${activeEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
@@ -268,6 +295,18 @@ function WeeklyEffortChart({
         viewBox={`0 0 ${width} ${chart.height}`}
         role="img"
         aria-label="Weekly power load for the past 12 weeks"
+        onPointerMove={(event) => {
+          const index = nearestIndex(event);
+          if (index != null) setHovered(index);
+        }}
+        onPointerDown={(event) => {
+          const index = nearestIndex(event);
+          if (index != null) setHovered(index);
+        }}
+        onClick={(event) => {
+          const index = nearestIndex(event);
+          if (index != null) setSelected(index);
+        }}
         onPointerLeave={() => setHovered(null)}
       >
         <defs>
@@ -319,10 +358,8 @@ function WeeklyEffortChart({
               role="button"
               tabIndex={0}
               aria-label={pointLabel}
-              onPointerEnter={() => setHovered(index)}
               onFocus={() => setHovered(index)}
               onBlur={() => setHovered(null)}
-              onClick={() => setSelected(index)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -484,6 +521,9 @@ function Dashboard({
   const [workouts, setWorkouts] = useState<WorkoutResponse | null>(null);
   const [effortWorkouts, setEffortWorkouts] = useState<Workout[] | null>(null);
   const [loadingWorkouts, setLoadingWorkouts] = useState(true);
+  const [highlightedWeekStart, setHighlightedWeekStart] = useState<number | null>(
+    null,
+  );
   const [connection, setConnection] = useState<ConnectionResponse | null>(null);
   const [stravaConnection, setStravaConnection] =
     useState<StravaConnectionResponse | null>(null);
@@ -952,6 +992,7 @@ function Dashboard({
             loading={
               loadingWorkouts || effortWorkouts == null || estimatingPower
             }
+            onActiveWeekChange={setHighlightedWeekStart}
           />
           <div className="table-wrap">
             <table className="workout-table">
@@ -973,7 +1014,13 @@ function Dashboard({
                   workouts?.items.map((workout) => (
                     <tr
                       key={workout.id}
-                      className="workout-row"
+                      className={
+                        highlightedWeekStart != null &&
+                        startOfWeek(new Date(workout.started_at)).getTime() ===
+                          highlightedWeekStart
+                          ? "workout-row is-in-selected-week"
+                          : "workout-row"
+                      }
                       onClick={(event) => {
                         if (
                           event.defaultPrevented ||

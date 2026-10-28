@@ -632,6 +632,12 @@ tbody tr:hover {
 .workout-row {
   cursor: pointer;
 }
+.workout-table tbody tr.workout-row.is-in-selected-week {
+  background: var(--accent-soft);
+}
+.workout-table tbody tr.workout-row.is-in-selected-week td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .date-cell {
   font-weight: 700;
   color: var(--ink);
