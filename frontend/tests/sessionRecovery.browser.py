@@ -50,13 +50,19 @@ def main():
             context.add_init_script(setup)
             page = context.new_page()
             documents = []
-            page.on("request", lambda r: documents.append(r.url) if r.is_navigation_request() else None)
+            timings = {"requests": [], "responses": []}
+            def record_navigation(request):
+                if request.is_navigation_request():
+                    documents.append(request.url)
+                    timings["requests"].append(time.monotonic())
+            page.on("request", record_navigation)
+            page.on("response", lambda r: timings["responses"].append(time.monotonic()) if r.request.is_navigation_request() else None)
             # The fetch fixture holds refreshes open; abort any unexpected calls.
             page.route("https://*.supabase.co/**", lambda route: route.abort())
-            return context, page, documents
+            return context, page, documents, timings
 
         # Healthy sessions (including signed-out visitors) must not reload.
-        context, page, documents = open_context()
+        context, page, documents, timings = open_context()
         page.goto(ORIGIN)
         expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_visible()
         page.wait_for_timeout(2300)
@@ -64,19 +70,21 @@ def main():
         context.close()
 
         # A stalled refresh reloads promptly, then offers a bounded retry screen.
-        context, page, documents = open_context(stalled=True)
-        started = time.monotonic()
+        context, page, documents, timings = open_context(stalled=True)
         page.goto(ORIGIN + "/?keep=1#anchor")
-        page.wait_for_url("**_cadence_refresh=**", timeout=3500)
-        assert time.monotonic() - started < 3.5
+        page.wait_for_url("**_cadence_refresh=**", timeout=5000, wait_until="commit")
+        # Measure reload initiation after receiving the initial document, not
+        # CDN delivery or the replacement document's full load time.
+        startup_delay = timings["requests"][1] - timings["responses"][0]
+        assert startup_delay < 3.5, startup_delay
         assert "keep=1" in page.url and page.url.endswith("#anchor")
-        expect(page.get_by_role("heading", name="Cadence couldn’t open")).to_be_visible(timeout=3500)
+        expect(page.get_by_role("heading", name="Cadence couldn’t open")).to_be_visible(timeout=5000)
         page.wait_for_timeout(500)
         assert len(documents) == 2, documents
         context.close()
 
         # Returning to an already loaded desktop tab uses the same fast path.
-        context, page, documents = open_context()
+        context, page, documents, timings = open_context()
         page.goto(ORIGIN)
         expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_visible()
         started = time.monotonic()
@@ -85,9 +93,10 @@ def main():
           window.dispatchEvent(new Event('pageshow'));
           document.dispatchEvent(new Event('visibilitychange'));
         }""")
-        page.wait_for_url("**_cadence_refresh=**", timeout=3500)
-        assert time.monotonic() - started < 3.5
-        expect(page.get_by_role("heading", name="Cadence couldn’t open")).to_be_visible(timeout=3500)
+        page.wait_for_url("**_cadence_refresh=**", timeout=5000, wait_until="commit")
+        resume_delay = timings["requests"][1] - started
+        assert resume_delay < 3.5, resume_delay
+        expect(page.get_by_role("heading", name="Cadence couldn’t open")).to_be_visible(timeout=5000)
         assert len(documents) == 2, documents
         # Clearing the URL marker cannot bypass the tab's cooldown.
         page.evaluate("""() => {
@@ -98,7 +107,7 @@ def main():
         assert len(documents) == 2, documents
         context.close()
         browser.close()
-    print("Passed: healthy startup, fast stalled startup/resume, query/hash preservation, no reload loop")
+    print(f"Passed: healthy startup, stalled startup ({startup_delay:.2f}s) and resume ({resume_delay:.2f}s), query/hash preservation, no reload loop")
 
 
 if __name__ == "__main__":
