@@ -1172,40 +1172,52 @@ export default function App() {
       return;
     }
     let active = true;
-    let initialLoad = true;
+    let restoring = false;
+    let generation = 0;
+    let timeout: number | undefined;
+
+    const finishRestore = () => {
+      window.clearTimeout(timeout);
+      restoring = false;
+      generation++;
+    };
 
     const restoreSession = () => {
-      const isInitialLoad = initialLoad;
-      initialLoad = false;
-      const timeout = window.setTimeout(() => {
-        if (!active || !isInitialLoad) return;
+      if (!active || restoring) return;
+      restoring = true;
+      const request = ++generation;
+      timeout = window.setTimeout(() => {
+        if (!active || request !== generation) return;
+        finishRestore();
         setStartupError("Cadence took too long to open.");
         setLoading(false);
-      }, 10_000);
+        window.dispatchEvent(new Event("cadence:session-stalled"));
+      }, 2_000);
 
       void client.auth
         .getSession()
         .then(({ data, error }) => {
           if (error) throw error;
-          if (!active) return;
-          window.clearTimeout(timeout);
+          if (!active || request !== generation) return;
+          finishRestore();
           setSession(data.session);
           setStartupError("");
           setLoading(false);
         })
         .catch(() => {
-          if (!active) return;
-          window.clearTimeout(timeout);
-          if (isInitialLoad) {
-            setStartupError("Cadence could not restore your session.");
-            setLoading(false);
-          }
+          if (!active || request !== generation) return;
+          finishRestore();
+          setStartupError("Cadence could not restore your session.");
+          setLoading(false);
+          window.dispatchEvent(new Event("cadence:session-stalled"));
         });
     };
 
     restoreSession();
     const { data: listener } = client.auth.onAuthStateChange(
       (_event, nextSession) => {
+        if (!active) return;
+        finishRestore();
         setSession(nextSession);
         setStartupError("");
         setLoading(false);
@@ -1219,6 +1231,7 @@ export default function App() {
     document.addEventListener("visibilitychange", resumeVisiblePage);
     return () => {
       active = false;
+      finishRestore();
       listener.subscription.unsubscribe();
       window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", resumeVisiblePage);

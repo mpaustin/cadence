@@ -78,6 +78,31 @@
     <script>
       (() => {
         const refreshParameter = "_cadence_refresh";
+        const refreshStorageKey = "cadence:last-session-recovery";
+        const recentlyRefreshed = () => {
+          try {
+            const lastRefresh = Number(
+              window.sessionStorage.getItem(refreshStorageKey),
+            );
+            return lastRefresh > 0 && Date.now() - lastRefresh < 30_000;
+          } catch {
+            return false;
+          }
+        };
+        const refreshPage = () => {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has(refreshParameter) || recentlyRefreshed())
+            return false;
+          try {
+            window.sessionStorage.setItem(refreshStorageKey, Date.now().toString());
+          } catch {
+            // The URL marker still prevents a loop when storage is unavailable.
+          }
+          url.searchParams.set(refreshParameter, Date.now().toString());
+          window.location.replace(url.toString());
+          return true;
+        };
+        window.addEventListener("cadence:session-stalled", refreshPage);
         const sessionRequiresRefresh = () => {
           try {
             for (let index = 0; index < window.localStorage.length; index++) {
@@ -105,6 +130,7 @@
         const bootUrl = new URL(window.location.href);
         const refreshImmediately =
           !bootUrl.searchParams.has(refreshParameter) &&
+          !recentlyRefreshed() &&
           sessionRequiresRefresh();
         const clearRefreshMarker = () => {
           window.clearTimeout(watchdog);
@@ -128,11 +154,7 @@
               return;
             }
             const url = new URL(window.location.href);
-            if (!url.searchParams.has(refreshParameter)) {
-              url.searchParams.set(refreshParameter, Date.now().toString());
-              window.location.replace(url.toString());
-              return;
-            }
+            if (refreshPage()) return;
             const root = document.getElementById("root");
             if (!root) return;
             root.innerHTML = `
@@ -146,7 +168,11 @@
               window.location.replace(url.toString());
             });
           },
-          refreshImmediately ? 0 : 6_000,
+          refreshImmediately
+            ? 0
+            : bootUrl.searchParams.has(refreshParameter)
+              ? 8_000
+              : 2_000,
         );
       })();
     </script>
