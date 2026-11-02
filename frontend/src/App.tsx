@@ -587,7 +587,9 @@ function Dashboard({
     const expectedState = window.sessionStorage.getItem("strava-oauth-state");
     window.history.replaceState({}, "", "/");
     if (!code || !state || state !== expectedState) {
-      setSyncError("Strava authorization could not be verified. Please try again.");
+      setSyncError(
+        "Strava authorization could not be verified. Please try again.",
+      );
       return;
     }
     window.sessionStorage.removeItem("strava-oauth-state");
@@ -606,7 +608,9 @@ function Dashboard({
       .catch((cause) => {
         if (!cancelled)
           setSyncError(
-            cause instanceof Error ? cause.message : "Could not connect Strava.",
+            cause instanceof Error
+              ? cause.message
+              : "Could not connect Strava.",
           );
       })
       .finally(() => {
@@ -846,7 +850,8 @@ function Dashboard({
               disabled={
                 syncRequest?.status === "pending" ||
                 syncRequest?.status === "running" ||
-                connection?.connected === false || connectingStrava
+                connection?.connected === false ||
+                connectingStrava
               }
               onClick={() => void refreshFromGarmin()}
             >
@@ -997,7 +1002,18 @@ function Dashboard({
                       </td>
                       <td>
                         {powerLoads[workout.id]?.value != null ? (
-                          `${powerLoads[workout.id].value!.toFixed(1)}%${powerLoads[workout.id].estimated ? " (est)" : ""}`
+                          <span className="estimated-value">
+                            {powerLoads[workout.id].value!.toFixed(1)}%
+                            {powerLoads[workout.id].estimated && (
+                              <span
+                                className="estimate-marker"
+                                title="Estimated"
+                                aria-label="Estimated"
+                              >
+                                *
+                              </span>
+                            )}
+                          </span>
                         ) : !(workout.id in powerLoads) && estimatingPower ? (
                           <ComputedValueSpinner />
                         ) : (
@@ -1016,7 +1032,16 @@ function Dashboard({
                         {workout.avg_power_w != null ? (
                           `${workout.avg_power_w} W`
                         ) : estimatedPower[workout.id] != null ? (
-                          `${estimatedPower[workout.id]} W (est)`
+                          <span className="estimated-value">
+                            {estimatedPower[workout.id]} W
+                            <span
+                              className="estimate-marker"
+                              title="Estimated"
+                              aria-label="Estimated"
+                            >
+                              *
+                            </span>
+                          </span>
                         ) : !(workout.id in estimatedPower) &&
                           estimatingPower ? (
                           <ComputedValueSpinner />
