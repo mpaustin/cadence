@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from .activity_matching import activities_match
+from .heart_rate_zones import recover_zone_times
 from .settings import Settings
 
 
@@ -231,9 +232,11 @@ class SupabaseGateway:
         local_date = workout_local_date(workout["started_at"], self.settings.garmin_timezone)
         ftp = self.ftp_record_on(token, user_id, local_date)
         power_settings = self.power_settings_for_workout(token, user_id, workout_id)
-        return {"workout": workout, "samples": streams[0]["samples"] if streams else [],
+        samples = streams[0]["samples"] if streams else []
+        snapshot = recover_zone_times(heart_rate_zones[0] if heart_rate_zones else None, samples)
+        return {"workout": workout, "samples": samples,
                 "ftp": ftp, "power_settings": power_settings,
-                "heart_rate_zones": heart_rate_zones[0] if heart_rate_zones else None}
+                "heart_rate_zones": snapshot}
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
