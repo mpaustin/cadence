@@ -75,7 +75,9 @@ type SyncRequest = {
 const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
 const feet = (value: number | null) =>
-  value == null ? "—" : `${Math.round(value * 3.28084).toLocaleString()} ft`;
+  value == null || value === 0
+    ? "—"
+    : `${Math.round(value * 3.28084).toLocaleString()} ft`;
 const weeklyDuration = (seconds: number) => {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.round((seconds % 3600) / 60);
