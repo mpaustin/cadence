@@ -590,6 +590,17 @@ button:disabled {
   background-size: 220% 100%;
   animation: workout-skeleton-shimmer 1.25s ease-in-out infinite;
 }
+.estimated-value {
+  position: relative;
+  display: inline-block;
+}
+
+.estimate-marker {
+  position: absolute;
+  left: 100%;
+  top: 0;
+}
+
 .table-wrap {
   overflow-x: auto;
   background: var(--surface);
