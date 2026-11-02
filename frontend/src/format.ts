@@ -1,3 +1,9 @@
+export function formatElevationGain(meters: number | null): string {
+  if (meters == null) return "—";
+  const feet = Math.round(meters * 3.28084);
+  return feet === 0 ? "—" : `${feet.toLocaleString()} ft`;
+}
+
 export function formatMovingTime(seconds: number | null): string {
   if (seconds == null) return "—";
   const total = Math.round(seconds);

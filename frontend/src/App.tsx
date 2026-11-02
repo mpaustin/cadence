@@ -11,7 +11,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { configured, supabase } from "./supabase";
 import { api } from "./api";
-import { formatMovingTime } from "./format";
+import { formatElevationGain, formatMovingTime } from "./format";
 import WorkoutDetail from "./WorkoutDetail";
 import FtpModal, { type FtpRecord } from "./FtpModal";
 import {
@@ -74,10 +74,6 @@ type SyncRequest = {
 
 const miles = (value: number | null) =>
   value == null ? "—" : `${(value / 1609.344).toFixed(1)} mi`;
-const feet = (value: number | null) =>
-  value == null || value === 0
-    ? "—"
-    : `${Math.round(value * 3.28084).toLocaleString()} ft`;
 const weeklyDuration = (seconds: number) => {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.round((seconds % 3600) / 60);
@@ -276,7 +272,7 @@ function WeeklyEffortChart({
           <div>
             <span>Elev gain</span>
             <strong>
-              {Math.round(active.elevationM * 3.28084).toLocaleString()} ft
+              {formatElevationGain(active.elevationM)}
             </strong>
           </div>
           <div>
@@ -1074,7 +1070,7 @@ function Dashboard({
                       </td>
                       <td>{miles(workout.distance_m)}</td>
                       <td>{formatMovingTime(workout.moving_time_s)}</td>
-                      <td>{feet(workout.elevation_gain_m)}</td>
+                      <td>{formatElevationGain(workout.elevation_gain_m)}</td>
                       <td>
                         {workout.avg_heart_rate_bpm == null
                           ? "—"

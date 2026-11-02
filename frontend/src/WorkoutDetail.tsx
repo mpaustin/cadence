@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { api } from "./api";
-import { formatMovingTime } from "./format";
+import { formatElevationGain, formatMovingTime } from "./format";
 import { detectRepeatedIntervals } from "./intervalDetection";
 import {
   averageEstimatedPower,
@@ -1327,10 +1327,7 @@ export default function WorkoutDetail({
         },
         workout.elevation_gain_m != null && {
           label: "Elevation gain",
-          value:
-            workout.elevation_gain_m === 0
-              ? "—"
-              : `${Math.round(workout.elevation_gain_m * 3.28084).toLocaleString()} ft`,
+          value: formatElevationGain(workout.elevation_gain_m),
         },
         workout.avg_power_w != null && {
           label: "Avg power",
