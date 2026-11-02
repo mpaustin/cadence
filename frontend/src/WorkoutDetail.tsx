@@ -1327,7 +1327,10 @@ export default function WorkoutDetail({
         },
         workout.elevation_gain_m != null && {
           label: "Elevation gain",
-          value: `${Math.round(workout.elevation_gain_m * 3.28084).toLocaleString()} ft`,
+          value:
+            workout.elevation_gain_m === 0
+              ? "—"
+              : `${Math.round(workout.elevation_gain_m * 3.28084).toLocaleString()} ft`,
         },
         workout.avg_power_w != null && {
           label: "Avg power",
