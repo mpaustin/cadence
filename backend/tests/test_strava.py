@@ -110,3 +110,30 @@ def test_stream_richness_prefers_full_ride_stream():
                "altitude_m": 200, "speed_mps": 8}]
 
     assert stream_richness(garmin) > stream_richness(strava)
+
+
+def test_hr_companion_is_clipped_and_summary_uses_only_test_window():
+    ride = {"name": "FTP test", "started_at": "2026-11-03T00:00:01Z",
+            "distance_m": 13383, "moving_time_s": 1200,
+            "elapsed_time_s": 1200, "avg_power_w": 303}
+    hr = {"started_at": "2026-11-02T23:59:00Z", "distance_m": 0,
+          "elapsed_time_s": 1471, "avg_heart_rate_bpm": 151,
+          "max_heart_rate_bpm": 190}
+    primary = [{"t": 0, "power": 300}, {"t": 600, "power": 303},
+               {"t": 1200, "power": 310}]
+    merged = merge_overlapping_samples(primary, ride["started_at"], [
+        {"t": 0, "hr": 90}, {"t": 60, "hr": 100},
+        {"t": 61, "hr": 140}, {"t": 661, "hr": 160},
+        {"t": 1261, "hr": 168}, {"t": 1262, "hr": 190},
+        {"t": 1471, "hr": 110},
+    ], hr["started_at"], 1200)
+    assert [sample["hr"] for sample in merged] == [140, 160, 168]
+    assert [sample["power"] for sample in merged] == [300, 303, 310]
+    patch = merged_workout_patch(ride, hr, merged, ride)
+    assert patch["elapsed_time_s"] == 1200
+    assert patch["avg_power_w"] == 303
+    assert patch["avg_heart_rate_bpm"] == 156
+    assert patch["max_heart_rate_bpm"] == 168
+    # A later sync of the Peloton's original samples must retain merged HR.
+    assert merge_overlapping_samples(merged, ride["started_at"], primary,
+                                     ride["started_at"], 1200) == merged

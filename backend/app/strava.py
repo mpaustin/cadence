@@ -290,7 +290,13 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
 
     imported = 0
     for activity in activities:
-        if activity.get("type") not in {"Ride", "VirtualRide", "EBikeRide", "Handcycle"}:
+        cycling = activity.get("type") in {"Ride", "VirtualRide", "EBikeRide", "Handcycle"}
+        hr_companion = (
+            activity.get("type") == "Workout"
+            and not activity.get("distance")
+            and activity.get("has_heartrate") is True
+        )
+        if not cycling and not hr_companion:
             continue
         activity_id = str(activity["id"])
         try:
@@ -333,8 +339,10 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             "calories": activity.get("calories"),
         }
         workout_id, store_details, duplicate = gateway.upsert_strava_workout(
-            token, user_id, workout,
+            token, user_id, workout, require_match=hr_companion,
         )
+        if workout_id is None:
+            continue
         samples_for_zones = samples
         if duplicate:
             detail = gateway.workout_detail(token, user_id, workout_id)

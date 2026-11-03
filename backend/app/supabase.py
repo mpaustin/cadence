@@ -312,33 +312,42 @@ class SupabaseGateway:
         return response.json()[0]
 
     def upsert_strava_workout(self, token: str, user_id: str,
-                              workout: dict[str, Any]) -> tuple[str, bool, bool]:
-        existing = httpx.get(
-            f"{self.base}/rest/v1/workouts",
-            params=[
-                ("select", "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id"),
-                ("user_id", f"eq.{user_id}"),
-                ("started_at", f"gte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) - timedelta(minutes=10)).isoformat()}"),
-                ("started_at", f"lte.{(datetime.fromisoformat(workout['started_at'].replace('Z', '+00:00')) + timedelta(minutes=10)).isoformat()}"),
-                ("order", "started_at.asc"), ("limit", "50"),
-            ],
-            headers=self._headers(token), timeout=15,
-        )
+                              workout: dict[str, Any], *, require_match: bool = False,
+                              ) -> tuple[str | None, bool, bool]:
+        # A companion can start arbitrarily earlier than the ride. Paginate
+        # candidates instead of limiting matching to starts within ten minutes.
+        candidates = []
         try:
-            existing.raise_for_status()
+            offset = 0
+            while True:
+                response = httpx.get(
+                    f"{self.base}/rest/v1/workouts",
+                    params={
+                        "select": "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id",
+                        "user_id": f"eq.{user_id}",
+                        "order": "started_at.desc,id.asc",
+                        "limit": "1000", "offset": str(offset),
+                    },
+                    headers=self._headers(token), timeout=15,
+                )
+                response.raise_for_status()
+                batch = response.json()
+                candidates.extend(batch)
+                if len(batch) < 1000:
+                    break
+                offset += len(batch)
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not match Strava activity") from exc
-        match = None
-        duplicate_strava = False
-        for candidate in existing.json():
-            if candidate.get("strava_activity_id") == workout["strava_activity_id"]:
-                match = candidate
-                duplicate_strava = bool(candidate.get("garmin_activity_id"))
-                break
-            if activities_match(candidate, workout, self.settings.garmin_timezone):
-                match = candidate
-                duplicate_strava = True
-                break
+        # Always prefer identity over an overlapping, separate class.
+        match = next((candidate for candidate in candidates
+                      if candidate.get("strava_activity_id") == workout["strava_activity_id"]), None)
+        if match is None:
+            match = next((candidate for candidate in candidates
+                          if activities_match(candidate, workout, self.settings.garmin_timezone)), None)
+        if match is None and require_match:
+            return None, False, False
+        # Repeated syncs must preserve complementary samples already merged.
+        duplicate_strava = match is not None
 
         headers = self._user_write_headers(token)
         try:

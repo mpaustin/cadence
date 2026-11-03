@@ -1,6 +1,6 @@
 """Rules for identifying two recordings of the same ride."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -21,6 +21,18 @@ def activities_match(first: dict[str, Any], second: dict[str, Any],
                      timezone_name: str) -> bool:
     first_start = _timestamp(first["started_at"])
     second_start = _timestamp(second["started_at"])
+    # A distance-less companion can cover only part of a ride, or extend
+    # beyond either end. Compare wall-clock intervals before the ordinary
+    # same-ride duration/start checks; merging clips samples to the ride.
+    if not first.get("distance_m") or not second.get("distance_m"):
+        first_duration = first.get("elapsed_time_s") or first.get("moving_time_s")
+        second_duration = second.get("elapsed_time_s") or second.get("moving_time_s")
+        if not first_duration or not second_duration:
+            return False
+        first_end = first_start + timedelta(seconds=first_duration)
+        second_end = second_start + timedelta(seconds=second_duration)
+        return max(first_start, second_start) < min(first_end, second_end)
+
     timezone = ZoneInfo(timezone_name)
     if first_start.astimezone(timezone).date() != second_start.astimezone(timezone).date():
         return False
