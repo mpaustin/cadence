@@ -42,4 +42,19 @@ do $$ begin
  if (select samples from stream_guard_test) <> '[{"t":0,"power":200}]'::jsonb
  then raise exception 'ordinary stream replacement changed'; end if;
 end $$;
+-- A 75-minute ride must fit the authenticated statement timeout.
+set local statement_timeout = '3s';
+update stream_guard_test set samples = (
+ select jsonb_agg(jsonb_build_object('t', t, 'power', 200, 'hr', 140))
+ from generate_series(0, 4499) as t
+);
+update stream_guard_test set samples = (
+ select jsonb_agg(value - 'hr') from stream_guard_test as source,
+ lateral jsonb_array_elements(source.samples)
+);
+do $$ begin
+ if (select count(*) from stream_guard_test,
+     lateral jsonb_array_elements(samples) as sample where sample->>'hr' = '140') <> 4500
+ then raise exception 'long ride lost HR'; end if;
+end $$;
 rollback;
