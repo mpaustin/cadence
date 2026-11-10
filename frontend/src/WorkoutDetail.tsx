@@ -537,7 +537,7 @@ function MetricChart({
               d={series.path}
               fill="none"
               stroke={series.metric.color}
-              strokeWidth="2.5"
+              strokeWidth="1.25"
               strokeDasharray={
                 series.metric.key === "estimated_power_w" ? "6 4" : undefined
               }

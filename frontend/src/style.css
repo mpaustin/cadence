@@ -546,7 +546,7 @@ button:disabled {
 .weekly-effort-line {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 1.5;
+  stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
