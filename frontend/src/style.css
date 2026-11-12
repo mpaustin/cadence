@@ -991,6 +991,10 @@ tbody tr:hover {
   overflow-wrap: anywhere;
 }
 .workout-name-edit {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
