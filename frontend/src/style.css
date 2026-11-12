@@ -980,6 +980,29 @@ tbody tr:hover {
   font-size: 13px;
   margin: 0;
 }
+.workout-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.workout-title-row h1 {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+.workout-name-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--muted);
+}
+.workout-name-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
 .detail-heading .type-tag {
   flex: none;
 }

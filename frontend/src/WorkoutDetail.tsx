@@ -12,6 +12,7 @@ import {
 import PowerSettingsModal, {
   type WorkoutPowerSettings,
 } from "./PowerSettingsModal";
+import WorkoutNameModal from "./WorkoutNameModal";
 
 type MetricKey =
   | "hr"
@@ -1242,6 +1243,7 @@ export default function WorkoutDetail({
   const [error, setError] = useState("");
   const [selectedKeys, setSelectedKeys] = useState<MetricKey[]>(["hr"]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [nameOpen, setNameOpen] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -1435,7 +1437,31 @@ export default function WorkoutDetail({
           <>
             <div className="detail-heading">
               <div>
-                <h1>{workout.name}</h1>
+                <div className="workout-title-row">
+                  <h1>{workout.name}</h1>
+                  <button
+                    type="button"
+                    className="workout-name-edit"
+                    aria-label="Edit workout name"
+                    title="Edit workout name"
+                    onClick={() => setNameOpen(true)}
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m16 3 5 5-12 12-6 1 1-6Z" />
+                      <path d="m14 5 5 5" />
+                    </svg>
+                  </button>
+                </div>
                 <p>
                   {new Date(workout.started_at).toLocaleString("en-US", {
                     weekday: "long",
@@ -1543,6 +1569,21 @@ export default function WorkoutDetail({
           </>
         )}
       </main>
+      {nameOpen && workout && (
+        <WorkoutNameModal
+          session={session}
+          workoutId={workoutId}
+          name={workout.name}
+          onClose={() => setNameOpen(false)}
+          onSaved={(name) =>
+            setDetail((current) =>
+              current
+                ? { ...current, workout: { ...current.workout, name } }
+                : current,
+            )
+          }
+        />
+      )}
       {settingsOpen && (
         <PowerSettingsModal
           session={session}

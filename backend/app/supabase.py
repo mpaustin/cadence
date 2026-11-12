@@ -381,6 +381,22 @@ class SupabaseGateway:
             raise SupabaseError("Could not store Strava activity") from exc
         return response.json()[0]["id"], True, False
 
+    def rename_workout(self, token: str, user_id: str, workout_id: str,
+                       name: str) -> dict[str, Any] | None:
+        headers = self._headers(token)
+        headers["Prefer"] = "return=representation"
+        try:
+            response = httpx.patch(
+                f"{self.base}/rest/v1/workouts",
+                params={"id": f"eq.{workout_id}", "user_id": f"eq.{user_id}", "select": "id,name"},
+                json={"name": name, "custom_name": name}, headers=headers, timeout=15,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SupabaseError("Could not save workout name") from exc
+        rows = response.json()
+        return rows[0] if rows else None
+
     def update_user_workout(self, token: str, user_id: str, workout_id: str,
                             values: dict[str, Any]) -> None:
         try:

@@ -4,7 +4,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from fastapi.middleware.cors import CORSMiddleware
 
 from .settings import get_settings
@@ -54,6 +54,26 @@ class WorkoutPowerSettingsInput(PowerProfileInput):
 
 class StravaConnectInput(BaseModel):
     code: str = Field(min_length=1, max_length=500)
+
+
+class WorkoutNameInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+@app.post("/api/workouts/{workout_id}/name")
+def rename_workout(
+    workout_id: UUID,
+    value: WorkoutNameInput,
+    auth: Annotated[tuple[str, str], Depends(authenticated_user)],
+) -> dict:
+    token, user_id = auth
+    try:
+        saved = SupabaseGateway(get_settings()).rename_workout(token, user_id, str(workout_id), value.name)
+    except SupabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Workout not found")
+    return saved
 
 
 @app.post("/api/workouts/{workout_id}/power-settings")
