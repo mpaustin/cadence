@@ -15,6 +15,16 @@ The worker is assigned to one Supabase Auth user ID through `GARMIN_OWNER_USER_I
 
 GarminDB is an unofficial Garmin Connect integration. It polls; Garmin activities become available after the device syncs to Garmin Connect and the next worker run completes. Strava supplies cycling workouts that Garmin did not record, including Peloton rides posted to Strava. Cadence matches simultaneous Garmin and Strava records using start time, duration, and distance, preserving the richer Garmin workout instead of creating a duplicate. The **Refresh** button pulls Strava immediately and queues an on-demand Garmin pull. The local scheduled worker also checks both services every five minutes while the Mac is awake and signed in.
 
+## Duplicate imports
+
+Garmin imports also match existing Strava rides, so the import order does not
+create a second workout. Linked imports preserve recorded power and merge
+complementary samples on the established timeline. Ambiguous matches are kept
+separate. After updating ingestion code, pull `main` on the Mac running GarminDB;
+a Vercel deployment does not update the local worker. Explicitly reconciled
+duplicate records and their snapshots are retained in `workout_deduplications`
+for recovery. There is no database-wide automatic deletion job.
+
 ## Connect Strava
 
 Create a Strava API application and set its callback domain to the deployed Cadence hostname. Add `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` to both `backend/.env` and the Vercel project. Apply the Supabase migrations and redeploy. A **Connect Strava** button then appears beside Refresh. Authorization imports recent cycling activities and stores their metric streams; later Refresh actions and local scheduled runs keep the account current. Peloton should continue posting directly to Strava.

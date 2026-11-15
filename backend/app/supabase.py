@@ -22,6 +22,8 @@ class SupabaseGateway:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.base = settings.supabase_url.rstrip("/")
+        self._garmin_stream_starts: dict[str, tuple[str, str]] = {}
+        self._garmin_preserve_streams: set[str] = set()
 
     def _headers(self, token: str, *, count: bool = False, write: bool = False) -> dict[str, str]:
         headers = {"apikey": self.settings.supabase_publishable_key, "Authorization": f"Bearer {token}"}
@@ -583,14 +585,76 @@ class SupabaseGateway:
         return response.json()[0]["id"]
 
     def upsert_workouts(self, rows: list[dict[str, Any]]) -> dict[str, str]:
+        """Match Garmin arriving after Strava as well as the reverse order."""
         ids = {}
-        for start in range(0, len(rows), 100):
+        pending = []
+        candidates: dict[str, list[dict[str, Any]]] = {}
+        headers = self._headers("", write=True)
+        for row in rows:
+            user = row["user_id"]
+            if user not in candidates:
+                candidates[user] = []
+                offset = 0
+                while True:
+                    response = httpx.get(
+                        f"{self.base}/rest/v1/workouts",
+                        params={"select": "*", "user_id": f"eq.{user}",
+                                "order": "started_at.desc,id.asc", "limit": "1000", "offset": str(offset)},
+                        headers=headers, timeout=30,
+                    )
+                    try:
+                        response.raise_for_status()
+                    except httpx.HTTPError as exc:
+                        raise SupabaseError("Could not match Garmin activities") from exc
+                    batch = response.json()
+                    candidates[user].extend(batch)
+                    if len(batch) < 1000:
+                        break
+                    offset += len(batch)
+            match = next((w for w in candidates[user]
+                          if w.get("garmin_account_id") == row["garmin_account_id"]
+                          and w.get("garmin_activity_id") == row["garmin_activity_id"]), None)
+            if match is None:
+                matches = [w for w in candidates[user]
+                           if w.get("strava_activity_id") and not w.get("garmin_activity_id")
+                           and w.get("distance_m") and row.get("distance_m")
+                           and activities_match(w, row, self.settings.garmin_timezone)]
+                # Never choose arbitrarily between plausible separate rides.
+                match = matches[0] if len(matches) == 1 else None
+            if match is None:
+                pending.append(row)
+                continue
+            # Preserve the established timeline and populated summaries. Stream
+            # ingestion fills missing metrics without replacing recorded power.
+            patch = {
+                key: (match.get(key) if match.get("strava_activity_id") and match.get(key) is not None
+                      else value if value is not None else match.get(key))
+                for key, value in row.items()
+            }
+            patch["started_at"] = match["started_at"]
+            patch.update(garmin_account_id=row["garmin_account_id"],
+                         garmin_activity_id=row["garmin_activity_id"])
+            self._garmin_stream_starts[match["id"]] = (row["started_at"], match["started_at"])
+            if match.get("strava_activity_id"):
+                self._garmin_preserve_streams.add(match["id"])
+            try:
+                response = httpx.patch(
+                    f"{self.base}/rest/v1/workouts",
+                    params={"id": f"eq.{match['id']}", "user_id": f"eq.{user}"},
+                    json=patch, headers=headers, timeout=30,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise SupabaseError("Could not link Garmin activity") from exc
+            ids[row["garmin_activity_id"]] = match["id"]
+            match.update(patch)
+        for start in range(0, len(pending), 100):
             try:
                 response = httpx.post(
                     f"{self.base}/rest/v1/workouts",
                     params={"on_conflict": "garmin_account_id,garmin_activity_id",
                             "select": "id,garmin_activity_id"},
-                    json=rows[start:start + 100],
+                    json=pending[start:start + 100],
                     headers=self._headers("", write=True), timeout=30,
                 )
                 response.raise_for_status()
@@ -600,13 +664,31 @@ class SupabaseGateway:
         return ids
 
     def upsert_streams(self, rows: list[dict[str, Any]]) -> None:
+        # Local import avoids the Strava gateway/module import cycle.
+        from .strava import merge_overlapping_samples
+
         for row in rows:
             headers = self._headers("", write=True)
             headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
             try:
+                samples = row["samples"]
+                if row["workout_id"] in self._garmin_preserve_streams:
+                    previous = httpx.get(
+                        f"{self.base}/rest/v1/workout_streams",
+                        params={"select": "samples", "workout_id": f"eq.{row['workout_id']}",
+                                "user_id": f"eq.{row['user_id']}", "limit": "1"},
+                        headers=headers, timeout=30,
+                    )
+                    previous.raise_for_status()
+                    prior = previous.json()
+                    source_start, canonical_start = self._garmin_stream_starts[row["workout_id"]]
+                    samples = merge_overlapping_samples(
+                        prior[0]["samples"] if prior else [], canonical_start,
+                        samples, source_start,
+                    )
                 response = httpx.post(
                     f"{self.base}/rest/v1/workout_streams",
-                    params={"on_conflict": "workout_id"}, json=row,
+                    params={"on_conflict": "workout_id"}, json={**row, "samples": samples},
                     headers=headers, timeout=30,
                 )
                 response.raise_for_status()
