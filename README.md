@@ -130,3 +130,10 @@ Supabase project: https://supabase.com/dashboard/project/pooufandxpcgiafkvyij
 - [GarminDB activity table](https://github.com/tcgoetz/GarminDB/blob/master/garmindb/garmindb/activities_db.py)
 - [Garmin Connect Activity API](https://developer.garmin.com/gc-developer-program/activity-api/)
 - [Strava API getting started](https://developers.strava.com/docs/getting-started/)
+
+Heart rate zone preferences are stored per user in `heart_rate_zone_preferences`.
+New workout zone snapshots from Garmin and Strava apply the configured Zone 2
+minimum and end Zone 1 one bpm below it. Totals are recalculated from recorded
+heart rate samples using the same 30-second gap cap as zone recovery. Without
+heart rate samples, totals remain unknown until samples become available.
+Existing snapshots retain their saved boundaries.
