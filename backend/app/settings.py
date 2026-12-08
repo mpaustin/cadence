@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     garmin_config_path: str = "~/.GarminDb/GarminConnectConfig.json"
     garmin_timezone: str = "America/Chicago"
     garmin_cli: str = "garmindb_cli.py"
-    garmin_sync_interval_minutes: int = Field(default=5, ge=1)
+    garmin_sync_interval_minutes: int = Field(default=60, ge=1)
     strava_client_id: str = ""
     strava_client_secret: str = ""
 
