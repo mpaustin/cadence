@@ -506,6 +506,9 @@ function AuthScreen() {
   );
 }
 
+const SYNC_POLL_INTERVAL_MS = 10_000;
+const SYNC_MAX_POLLS = 12 * 60_000 / SYNC_POLL_INTERVAL_MS;
+
 function Dashboard({
   session,
   onSignOut,
@@ -541,6 +544,7 @@ function Dashboard({
   const [estimatingPower, setEstimatingPower] = useState(true);
   const [powerError, setPowerError] = useState(false);
   const [syncRequest, setSyncRequest] = useState<SyncRequest | null>(null);
+  const [startingRefresh, setStartingRefresh] = useState(false);
   const [syncError, setSyncError] = useState("");
   const syncPollGeneration = useRef(0);
 
@@ -668,6 +672,19 @@ function Dashboard({
     [],
   );
 
+  const refreshBusy =
+    startingRefresh ||
+    syncRequest?.status === "pending" ||
+    syncRequest?.status === "running";
+  const refreshLabel =
+    startingRefresh || syncRequest?.status === "pending"
+      ? "Queued"
+      : syncRequest?.status === "running"
+        ? "Pulling from Garmin..."
+        : syncRequest?.status === "completed"
+          ? "Refreshed"
+          : "Refresh";
+
   async function connectStrava() {
     setSyncError("");
     setConnectingStrava(true);
@@ -693,6 +710,7 @@ function Dashboard({
 
   async function refreshFromGarmin() {
     const generation = ++syncPollGeneration.current;
+    setStartingRefresh(true);
     setSyncError("");
     try {
       if (stravaConnection?.connected) {
@@ -707,8 +725,10 @@ function Dashboard({
         session.access_token,
         { method: "POST", body: {} },
       );
+      if (syncPollGeneration.current !== generation) return;
       setSyncRequest(request);
-      for (let attempt = 0; attempt < 240; attempt += 1) {
+      setStartingRefresh(false);
+      for (let attempt = 0; ; attempt += 1) {
         if (request.status === "completed") {
           await Promise.all([load(), loadEffortWorkouts()]);
           window.setTimeout(() => {
@@ -719,7 +739,10 @@ function Dashboard({
         if (request.status === "failed") {
           throw new Error(request.error || "Garmin refresh failed.");
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        if (attempt >= SYNC_MAX_POLLS) {
+          throw new Error("The refresh is still waiting for the Garmin worker.");
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, SYNC_POLL_INTERVAL_MS));
         if (syncPollGeneration.current !== generation) return;
         request = await api<SyncRequest>(
           `/api/sync-requests/${request.id}`,
@@ -727,13 +750,14 @@ function Dashboard({
         );
         setSyncRequest(request);
       }
-      throw new Error("The refresh is still waiting for the Garmin worker.");
     } catch (cause) {
       if (syncPollGeneration.current !== generation) return;
       setSyncRequest(null);
       setSyncError(
         cause instanceof Error ? cause.message : "Could not refresh Garmin.",
       );
+    } finally {
+      if (syncPollGeneration.current === generation) setStartingRefresh(false);
     }
   }
 
@@ -905,30 +929,18 @@ function Dashboard({
               className="sync-trigger"
               type="button"
               disabled={
-                syncRequest?.status === "pending" ||
-                syncRequest?.status === "running" ||
-                connection?.connected === false ||
-                connectingStrava
+                refreshBusy || connection?.connected === false || connectingStrava
               }
               onClick={() => void refreshFromGarmin()}
             >
-              {syncRequest?.status === "pending" ||
-              syncRequest?.status === "running" ? (
+              {refreshBusy ? (
                 <span className="loading-spinner" aria-hidden="true" />
               ) : (
                 <span className="sync-icon" aria-hidden="true">
                   ↻
                 </span>
               )}
-              <strong>
-                {syncRequest?.status === "pending"
-                  ? "Queued"
-                  : syncRequest?.status === "running"
-                    ? "Syncing"
-                    : syncRequest?.status === "completed"
-                      ? "Refreshed"
-                      : "Refresh"}
-              </strong>
+              <strong>{refreshLabel}</strong>
             </button>
             <button
               className="ftp-trigger"
