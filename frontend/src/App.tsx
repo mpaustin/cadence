@@ -676,12 +676,11 @@ function Dashboard({
     startingRefresh ||
     syncRequest?.status === "pending" ||
     syncRequest?.status === "running";
-  const refreshLabel = startingRefresh
-    ? "Refreshing"
-    : syncRequest?.status === "pending"
+  const refreshLabel =
+    startingRefresh || syncRequest?.status === "pending"
       ? "Queued"
       : syncRequest?.status === "running"
-        ? "Syncing"
+        ? "Pulling from Garmin..."
         : syncRequest?.status === "completed"
           ? "Refreshed"
           : "Refresh";
