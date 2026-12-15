@@ -19,7 +19,8 @@ def workout_local_date(started_at: str, timezone_name: str) -> date:
 
 
 class SupabaseGateway:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, client: httpx.Client | None = None):
+        self.http = client or httpx
         self.settings = settings
         self.base = settings.supabase_url.rstrip("/")
         self._garmin_stream_starts: dict[str, tuple[str, str]] = {}
@@ -37,14 +38,14 @@ class SupabaseGateway:
             }
         return headers
 
-    def _user_write_headers(self, token: str) -> dict[str, str]:
+    def _user_write_headers(self, token: str, *, minimal: bool = False) -> dict[str, str]:
         headers = self._headers(token)
-        headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+        headers["Prefer"] = "resolution=merge-duplicates,return=" + ("minimal" if minimal else "representation")
         return headers
 
     def user_id_for_token(self, token: str) -> str | None:
         try:
-            response = httpx.get(f"{self.base}/auth/v1/user", headers=self._headers(token), timeout=10)
+            response = self.http.get(f"{self.base}/auth/v1/user", headers=self._headers(token), timeout=10)
         except httpx.HTTPError as exc:
             raise SupabaseError("Supabase Auth is unavailable") from exc
         if response.status_code != 200:
@@ -60,7 +61,7 @@ class SupabaseGateway:
             "offset": str((page - 1) * page_size),
         }
         try:
-            response = httpx.get(f"{self.base}/rest/v1/workouts", params=params, headers=self._headers(token, count=True), timeout=15)
+            response = self.http.get(f"{self.base}/rest/v1/workouts", params=params, headers=self._headers(token, count=True), timeout=15)
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not load workouts") from exc
@@ -77,7 +78,7 @@ class SupabaseGateway:
             "limit": str(limit),
         }
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/workouts", params=params,
                 headers=self._headers(token), timeout=15,
             )
@@ -88,7 +89,7 @@ class SupabaseGateway:
 
     def list_ftp_records(self, token: str, user_id: str) -> list[dict[str, Any]]:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/ftp_records",
                 params={"select": "effective_date,ftp_watts,recorded_at",
                         "user_id": f"eq.{user_id}", "order": "effective_date.desc"},
@@ -101,7 +102,7 @@ class SupabaseGateway:
 
     def ftp_record_on(self, token: str, user_id: str, day: date) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/ftp_records",
                 params={"select": "effective_date,ftp_watts", "user_id": f"eq.{user_id}",
                         "effective_date": f"lte.{day.isoformat()}",
@@ -119,7 +120,7 @@ class SupabaseGateway:
         headers = self._headers(token)
         headers["Prefer"] = "resolution=merge-duplicates,return=representation"
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/ftp_records",
                 params={"on_conflict": "user_id,effective_date"},
                 json={"user_id": user_id, "effective_date": effective_date.isoformat(),
@@ -133,7 +134,7 @@ class SupabaseGateway:
 
     def power_profile(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/power_estimation_profiles",
                 params={"select": "rider_weight_kg,bike_weight_kg,updated_at",
                         "user_id": f"eq.{user_id}", "limit": "1"},
@@ -150,7 +151,7 @@ class SupabaseGateway:
         headers = self._headers(token)
         headers["Prefer"] = "resolution=merge-duplicates,return=representation"
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/power_estimation_profiles",
                 params={"on_conflict": "user_id"},
                 json={"user_id": user_id, "rider_weight_kg": rider_weight_kg,
@@ -166,7 +167,7 @@ class SupabaseGateway:
     def power_settings_for_workout(self, token: str, user_id: str,
                                    workout_id: str) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/workout_power_settings",
                 params={"select": "rider_weight_kg,bike_weight_kg,updated_at",
                         "workout_id": f"eq.{workout_id}", "user_id": f"eq.{user_id}",
@@ -183,7 +184,7 @@ class SupabaseGateway:
                                     rider_weight_kg: float, bike_weight_kg: float,
                                     use_for_future: bool) -> dict[str, Any]:
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/rpc/save_workout_power_settings",
                 json={"p_workout_id": workout_id,
                       "p_rider_weight_kg": rider_weight_kg,
@@ -199,7 +200,7 @@ class SupabaseGateway:
 
     def workout_detail(self, token: str, user_id: str, workout_id: str) -> dict[str, Any] | None:
         try:
-            workout_response = httpx.get(
+            workout_response = self.http.get(
                 f"{self.base}/rest/v1/workouts",
                 params={
                     "select": "id,started_at,name,activity_type,distance_m,moving_time_s,elapsed_time_s,elevation_gain_m,avg_heart_rate_bpm,max_heart_rate_bpm,avg_power_w,avg_cadence_rpm,avg_speed_mps,calories",
@@ -211,14 +212,14 @@ class SupabaseGateway:
             workouts = workout_response.json()
             if not workouts:
                 return None
-            stream_response = httpx.get(
+            stream_response = self.http.get(
                 f"{self.base}/rest/v1/workout_streams",
                 params={"select": "samples", "workout_id": f"eq.{workout_id}",
                         "user_id": f"eq.{user_id}", "limit": "1"},
                 headers=self._headers(token), timeout=30,
             )
             stream_response.raise_for_status()
-            zones_response = httpx.get(
+            zones_response = self.http.get(
                 f"{self.base}/rest/v1/workout_heart_rate_zones",
                 params={"select": "training_method,sport,max_heart_rate_bpm,resting_heart_rate_bpm,lactate_threshold_heart_rate_bpm,zones,captured_at",
                         "workout_id": f"eq.{workout_id}", "user_id": f"eq.{user_id}",
@@ -242,7 +243,7 @@ class SupabaseGateway:
 
     def connection_for_user(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/garmin_accounts",
                 params={"select": "garmin_login,last_synced_at", "user_id": f"eq.{user_id}", "limit": "1"},
                 headers=self._headers(token), timeout=15,
@@ -259,7 +260,7 @@ class SupabaseGateway:
         if include_tokens:
             fields += ",access_token,refresh_token"
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/strava_accounts",
                 params={"select": fields, "user_id": f"eq.{user_id}", "limit": "1"},
                 headers=self._headers(token), timeout=15,
@@ -285,7 +286,7 @@ class SupabaseGateway:
             "expires_at": datetime.fromtimestamp(oauth["expires_at"], timezone.utc).isoformat(),
         }
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/strava_accounts",
                 params={"on_conflict": "user_id"}, json=payload,
                 headers=self._user_write_headers(token), timeout=15,
@@ -303,7 +304,7 @@ class SupabaseGateway:
             "expires_at": datetime.fromtimestamp(oauth["expires_at"], timezone.utc).isoformat(),
         }
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/strava_accounts",
                 params={"id": f"eq.{account_id}"}, json=payload,
                 headers=self._user_write_headers(token), timeout=15,
@@ -313,16 +314,14 @@ class SupabaseGateway:
             raise SupabaseError("Could not refresh Strava connection") from exc
         return response.json()[0]
 
-    def upsert_strava_workout(self, token: str, user_id: str,
-                              workout: dict[str, Any], *, require_match: bool = False,
-                              ) -> tuple[str | None, bool, bool]:
+    def strava_candidates(self, token: str, user_id: str) -> list[dict[str, Any]]:
         # A companion can start arbitrarily earlier than the ride. Paginate
         # candidates instead of limiting matching to starts within ten minutes.
         candidates = []
         try:
             offset = 0
             while True:
-                response = httpx.get(
+                response = self.http.get(
                     f"{self.base}/rest/v1/workouts",
                     params={
                         "select": "id,started_at,moving_time_s,elapsed_time_s,distance_m,garmin_activity_id,strava_activity_id",
@@ -340,6 +339,14 @@ class SupabaseGateway:
                 offset += len(batch)
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not match Strava activity") from exc
+        return candidates
+
+    def upsert_strava_workout(self, token: str, user_id: str,
+                              workout: dict[str, Any], *, require_match: bool = False,
+                              candidates: list[dict[str, Any]] | None = None,
+                              ) -> tuple[str | None, bool, bool]:
+        if candidates is None:
+            candidates = self.strava_candidates(token, user_id)
         # Always prefer identity over an overlapping, separate class.
         match = next((candidate for candidate in candidates
                       if candidate.get("strava_activity_id") == workout["strava_activity_id"]), None)
@@ -348,47 +355,37 @@ class SupabaseGateway:
                           if activities_match(candidate, workout, self.settings.garmin_timezone)), None)
         if match is None and require_match:
             return None, False, False
-        # Repeated syncs must preserve complementary samples already merged.
-        duplicate_strava = match is not None
-
-        headers = self._user_write_headers(token)
         try:
-            if match and not duplicate_strava:
-                response = httpx.patch(
-                    f"{self.base}/rest/v1/workouts",
-                    params={"id": f"eq.{match['id']}"},
-                    json={"strava_account_id": workout["strava_account_id"],
-                          "strava_activity_id": workout["strava_activity_id"]},
-                    headers=headers, timeout=15,
-                )
-            elif not match:
-                response = httpx.post(
-                    f"{self.base}/rest/v1/workouts",
-                    params={"on_conflict": "strava_account_id,strava_activity_id"},
-                    json=workout, headers=headers, timeout=15,
-                )
-            else:
+            if match:
                 if match.get("garmin_activity_id") and not match.get("strava_activity_id"):
-                    response = httpx.patch(
+                    link = {"strava_account_id": workout["strava_account_id"],
+                            "strava_activity_id": workout["strava_activity_id"]}
+                    response = self.http.patch(
                         f"{self.base}/rest/v1/workouts",
-                        params={"id": f"eq.{match['id']}"},
-                        json={"strava_account_id": workout["strava_account_id"],
-                              "strava_activity_id": workout["strava_activity_id"]},
-                        headers=headers, timeout=15,
+                        params={"id": f"eq.{match['id']}", "user_id": f"eq.{user_id}"},
+                        json=link, headers=self._user_write_headers(token, minimal=True), timeout=15,
                     )
                     response.raise_for_status()
+                    match.update(link)
                 return match["id"], False, True
+            response = self.http.post(
+                f"{self.base}/rest/v1/workouts",
+                params={"on_conflict": "strava_account_id,strava_activity_id", "select": "id"},
+                json=workout, headers=self._user_write_headers(token), timeout=15,
+            )
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise SupabaseError("Could not store Strava activity") from exc
-        return response.json()[0]["id"], True, False
+        workout_id = response.json()[0]["id"]
+        candidates.append({**workout, "id": workout_id})
+        return workout_id, True, False
 
     def rename_workout(self, token: str, user_id: str, workout_id: str,
                        name: str) -> dict[str, Any] | None:
         headers = self._headers(token)
         headers["Prefer"] = "return=representation"
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/workouts",
                 params={"id": f"eq.{workout_id}", "user_id": f"eq.{user_id}", "select": "id,name"},
                 json={"name": name, "custom_name": name}, headers=headers, timeout=15,
@@ -402,10 +399,10 @@ class SupabaseGateway:
     def update_user_workout(self, token: str, user_id: str, workout_id: str,
                             values: dict[str, Any]) -> None:
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/workouts",
                 params={"id": f"eq.{workout_id}", "user_id": f"eq.{user_id}"},
-                json=values, headers=self._user_write_headers(token), timeout=15,
+                json=values, headers=self._user_write_headers(token, minimal=True), timeout=15,
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
@@ -414,11 +411,11 @@ class SupabaseGateway:
     def upsert_user_stream(self, token: str, user_id: str,
                            workout_id: str, samples: list[dict[str, Any]]) -> None:
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/workout_streams",
                 params={"on_conflict": "workout_id"},
                 json={"workout_id": workout_id, "user_id": user_id, "samples": samples},
-                headers=self._user_write_headers(token), timeout=30,
+                headers=self._user_write_headers(token, minimal=True), timeout=30,
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
@@ -430,7 +427,7 @@ class SupabaseGateway:
         headers = self._user_write_headers(token)
         headers["Prefer"] = "resolution=ignore-duplicates,return=minimal"
         try:
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/workout_heart_rate_zones",
                 params={"on_conflict": "workout_id"},
                 json={"workout_id": workout_id, "user_id": user_id, **snapshot},
@@ -442,11 +439,11 @@ class SupabaseGateway:
 
     def mark_strava_synced(self, token: str, account_id: str) -> None:
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/strava_accounts",
                 params={"id": f"eq.{account_id}"},
                 json={"last_synced_at": datetime.now(timezone.utc).isoformat()},
-                headers=self._user_write_headers(token), timeout=15,
+                headers=self._user_write_headers(token, minimal=True), timeout=15,
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
@@ -455,7 +452,7 @@ class SupabaseGateway:
     def request_sync(self, token: str, user_id: str) -> dict[str, Any]:
         headers = self._headers(token)
         headers["Prefer"] = "return=representation"
-        response = httpx.post(
+        response = self.http.post(
             f"{self.base}/rest/v1/sync_requests",
             json={"user_id": user_id}, headers=headers, timeout=15,
         )
@@ -471,7 +468,7 @@ class SupabaseGateway:
 
     def active_sync_request(self, token: str, user_id: str) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/sync_requests",
                 params={
                     "select": "id,status,requested_at,started_at,completed_at,workouts_processed,error",
@@ -490,7 +487,7 @@ class SupabaseGateway:
 
     def sync_request(self, token: str, user_id: str, request_id: str) -> dict[str, Any] | None:
         try:
-            response = httpx.get(
+            response = self.http.get(
                 f"{self.base}/rest/v1/sync_requests",
                 params={
                     "select": "id,status,requested_at,started_at,completed_at,workouts_processed,error",
@@ -507,33 +504,30 @@ class SupabaseGateway:
     def claim_pending_sync_request(self, user_id: str) -> dict[str, Any] | None:
         headers = self._headers("", write=True)
         try:
-            stale_before = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-            stale_response = httpx.patch(
+            # The unique active-request index bounds this to one small row.
+            pending_response = self.http.get(
                 f"{self.base}/rest/v1/sync_requests",
-                params={
-                    "user_id": f"eq.{user_id}", "status": "eq.running",
-                    "started_at": f"lt.{stale_before}",
-                },
-                json={"status": "pending", "started_at": None},
-                headers=headers, timeout=15,
-            )
-            stale_response.raise_for_status()
-            pending_response = httpx.get(
-                f"{self.base}/rest/v1/sync_requests",
-                params={
-                    "select": "id,user_id", "user_id": f"eq.{user_id}",
-                    "status": "eq.pending", "order": "requested_at.asc", "limit": "1",
-                },
+                params={"select": "id,status,started_at", "user_id": f"eq.{user_id}",
+                        "status": "in.(pending,running)", "limit": "1"},
                 headers=headers, timeout=15,
             )
             pending_response.raise_for_status()
             pending = pending_response.json()
             if not pending:
                 return None
-            response = httpx.patch(
-                f"{self.base}/rest/v1/sync_requests",
-                params={"id": f"eq.{pending[0]['id']}", "status": "eq.pending"},
-                json={"status": "running", "started_at": datetime.now(timezone.utc).isoformat()},
+            request = pending[0]
+            filters = {"id": f"eq.{request['id']}", "user_id": f"eq.{user_id}",
+                       "status": f"eq.{request['status']}", "select": "id"}
+            now = datetime.now(timezone.utc)
+            if request["status"] == "running":
+                started = datetime.fromisoformat(request["started_at"].replace("Z", "+00:00"))
+                if started >= now - timedelta(hours=1):
+                    return None
+                # Only reclaim the stale lease we saw, never a newer worker's.
+                filters["started_at"] = f"eq.{request['started_at']}"
+            response = self.http.patch(
+                f"{self.base}/rest/v1/sync_requests", params=filters,
+                json={"status": "running", "started_at": now.isoformat()},
                 headers=headers, timeout=15,
             )
             response.raise_for_status()
@@ -551,7 +545,7 @@ class SupabaseGateway:
             "error": error,
         }
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/sync_requests",
                 params={"id": f"eq.{request_id}"}, json=update,
                 headers=self._headers("", write=True), timeout=15,
@@ -562,7 +556,7 @@ class SupabaseGateway:
 
     def upsert_account(self, user_id: str, garmin_login: str) -> str:
         try:
-            existing = httpx.get(
+            existing = self.http.get(
                 f"{self.base}/rest/v1/garmin_accounts",
                 params={"select": "id,garmin_login", "user_id": f"eq.{user_id}", "limit": "1"},
                 headers=self._headers("", write=True), timeout=15,
@@ -573,7 +567,7 @@ class SupabaseGateway:
                 if rows[0]["garmin_login"] != garmin_login:
                     raise SupabaseError("This app user is already bound to a different Garmin login")
                 return rows[0]["id"]
-            response = httpx.post(
+            response = self.http.post(
                 f"{self.base}/rest/v1/garmin_accounts",
                 params={"on_conflict": "user_id"},
                 json={"user_id": user_id, "garmin_login": garmin_login},
@@ -596,7 +590,7 @@ class SupabaseGateway:
                 candidates[user] = []
                 offset = 0
                 while True:
-                    response = httpx.get(
+                    response = self.http.get(
                         f"{self.base}/rest/v1/workouts",
                         params={"select": "*", "user_id": f"eq.{user}",
                                 "order": "started_at.desc,id.asc", "limit": "1000", "offset": str(offset)},
@@ -638,10 +632,10 @@ class SupabaseGateway:
             if match.get("strava_activity_id"):
                 self._garmin_preserve_streams.add(match["id"])
             try:
-                response = httpx.patch(
+                response = self.http.patch(
                     f"{self.base}/rest/v1/workouts",
                     params={"id": f"eq.{match['id']}", "user_id": f"eq.{user}"},
-                    json=patch, headers=headers, timeout=30,
+                    json=patch, headers={**headers, "Prefer": "return=minimal"}, timeout=30,
                 )
                 response.raise_for_status()
             except httpx.HTTPError as exc:
@@ -650,7 +644,7 @@ class SupabaseGateway:
             match.update(patch)
         for start in range(0, len(pending), 100):
             try:
-                response = httpx.post(
+                response = self.http.post(
                     f"{self.base}/rest/v1/workouts",
                     params={"on_conflict": "garmin_account_id,garmin_activity_id",
                             "select": "id,garmin_activity_id"},
@@ -673,7 +667,7 @@ class SupabaseGateway:
             try:
                 samples = row["samples"]
                 if row["workout_id"] in self._garmin_preserve_streams:
-                    previous = httpx.get(
+                    previous = self.http.get(
                         f"{self.base}/rest/v1/workout_streams",
                         params={"select": "samples", "workout_id": f"eq.{row['workout_id']}",
                                 "user_id": f"eq.{row['user_id']}", "limit": "1"},
@@ -686,7 +680,7 @@ class SupabaseGateway:
                         prior[0]["samples"] if prior else [], canonical_start,
                         samples, source_start,
                     )
-                response = httpx.post(
+                response = self.http.post(
                     f"{self.base}/rest/v1/workout_streams",
                     params={"on_conflict": "workout_id"}, json={**row, "samples": samples},
                     headers=headers, timeout=30,
@@ -701,7 +695,7 @@ class SupabaseGateway:
             headers = self._headers("", write=True)
             headers["Prefer"] = "resolution=ignore-duplicates,return=minimal"
             try:
-                response = httpx.post(
+                response = self.http.post(
                     f"{self.base}/rest/v1/workout_heart_rate_zones",
                     params={"on_conflict": "workout_id"}, json=rows[start:start + 100],
                     headers=headers, timeout=30,
@@ -714,11 +708,11 @@ class SupabaseGateway:
         from datetime import datetime, timezone
 
         try:
-            response = httpx.patch(
+            response = self.http.patch(
                 f"{self.base}/rest/v1/garmin_accounts",
                 params={"id": f"eq.{account_id}"},
                 json={"last_synced_at": datetime.now(timezone.utc).isoformat()},
-                headers=self._headers("", write=True), timeout=15,
+                headers={**self._headers("", write=True), "Prefer": "return=minimal"}, timeout=15,
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:

@@ -14,12 +14,6 @@ import { api } from "./api";
 import { formatElevationGain, formatMovingTime } from "./format";
 import WorkoutDetail from "./WorkoutDetail";
 import FtpModal, { type FtpRecord } from "./FtpModal";
-import {
-  averageEstimatedPower,
-  calculatePowerLoad,
-  estimateRoadPowerSamples,
-  type RoadPowerSettings,
-} from "./roadPowerEstimate";
 
 type Workout = {
   id: string;
@@ -58,14 +52,6 @@ type StravaConnectionResponse = {
     last_synced_at: string | null;
   } | null;
 };
-type PowerStream = {
-  t: number;
-  speed_mps?: number;
-  grade_pct?: number;
-  power?: number;
-  estimated_power_w?: number;
-};
-type ListedPowerLoad = { value: number | null; estimated: boolean };
 type SyncRequest = {
   id: string;
   status: "pending" | "running" | "completed" | "failed";
@@ -82,18 +68,6 @@ const weeklyDuration = (seconds: number) => {
   return `${minutes}m`;
 };
 const signupsEnabled = import.meta.env.VITE_SIGNUPS_ENABLED === "true";
-
-function ComputedValueSpinner() {
-  return (
-    <span
-      className="computed-value-loading"
-      role="status"
-      aria-label="Calculating"
-    >
-      <span className="loading-spinner" aria-hidden="true" />
-    </span>
-  );
-}
 
 function WorkoutTableSkeleton() {
   return Array.from({ length: 6 }, (_, row) => (
@@ -116,12 +90,10 @@ function startOfWeek(value: Date) {
 
 function WeeklyEffortChart({
   workouts,
-  powerLoads,
   loading,
   onActiveWeekChange,
 }: {
   workouts: Workout[];
-  powerLoads: Record<string, ListedPowerLoad>;
   loading: boolean;
   onActiveWeekChange?: (weekStart: number | null) => void;
 }) {
@@ -160,7 +132,7 @@ function WeeklyEffortChart({
       const workoutWeek = startOfWeek(new Date(workout.started_at)).getTime();
       const index = Math.round((workoutWeek - firstWeek) / 604_800_000);
       if (index < 0 || index >= weeks.length) continue;
-      const load = powerLoads[workout.id]?.value;
+      const load = workout.power_load;
       if (load != null && Number.isFinite(load)) weeks[index].value += load;
       weeks[index].rides += 1;
       weeks[index].distanceM += workout.distance_m ?? 0;
@@ -210,7 +182,7 @@ function WeeklyEffortChart({
       plotHeight,
       yMax,
     };
-  }, [workouts, powerLoads, width]);
+  }, [workouts, width]);
 
   const activeIndex = hovered ?? selected ?? chart.points.length - 1;
   const active = chart.points[activeIndex];
@@ -535,14 +507,6 @@ function Dashboard({
   const [ftpRecords, setFtpRecords] = useState<FtpRecord[]>([]);
   const [ftpError, setFtpError] = useState("");
   const [ftpModalOpen, setFtpModalOpen] = useState(false);
-  const [estimatedPower, setEstimatedPower] = useState<
-    Record<string, number | null>
-  >({});
-  const [powerLoads, setPowerLoads] = useState<Record<string, ListedPowerLoad>>(
-    {},
-  );
-  const [estimatingPower, setEstimatingPower] = useState(true);
-  const [powerError, setPowerError] = useState(false);
   const [syncRequest, setSyncRequest] = useState<SyncRequest | null>(null);
   const [startingRefresh, setStartingRefresh] = useState(false);
   const [syncError, setSyncError] = useState("");
@@ -761,126 +725,6 @@ function Dashboard({
     }
   }
 
-  useEffect(() => {
-    const listedWorkouts = workouts;
-    if (!listedWorkouts || effortWorkouts == null) {
-      setEstimatedPower({});
-      setPowerLoads({});
-      setEstimatingPower(false);
-      setPowerError(false);
-      return;
-    }
-    let cancelled = false;
-    setEstimatedPower({});
-    setPowerLoads({});
-    setEstimatingPower(true);
-    setPowerError(false);
-    const allWorkouts = Array.from(
-      new Map(
-        [...effortWorkouts, ...listedWorkouts.items].map((workout) => [
-          workout.id,
-          workout,
-        ]),
-      ).values(),
-    );
-    const storedLoads: Record<string, ListedPowerLoad> = {};
-    const storedAverages: Record<string, number | null> = {};
-    for (const workout of allWorkouts) {
-      if (workout.power_calculation_version == null) continue;
-      storedLoads[workout.id] = {
-        value: workout.power_load ?? null,
-        estimated: workout.power_load_estimated ?? false,
-      };
-      storedAverages[workout.id] = workout.avg_estimated_power_w ?? null;
-    }
-    setPowerLoads(storedLoads);
-    setEstimatedPower(storedAverages);
-    // Calculated null is final. Fetch streams only for legacy/uncomputed rows.
-    const candidates = allWorkouts.filter(
-      (workout) => workout.power_calculation_version == null,
-    );
-    setEstimatingPower(candidates.length > 0);
-
-    async function estimateListedWorkouts() {
-      try {
-        let next = 0;
-        async function worker() {
-          while (!cancelled && next < candidates.length) {
-            const workout = candidates[next++];
-            try {
-              const detail = await api<{
-                samples: PowerStream[];
-                power_settings: RoadPowerSettings | null;
-                ftp: { ftp_watts: number } | null;
-              }>(`/api/workouts/${workout.id}`, session.access_token);
-              const hasMeasuredPower = detail.samples.some(
-                (sample) =>
-                  sample.power != null && Number.isFinite(sample.power),
-              );
-              const powerSamples =
-                !hasMeasuredPower && detail.power_settings
-                  ? estimateRoadPowerSamples(
-                      detail.samples,
-                      detail.power_settings,
-                    )
-                  : detail.samples;
-              const average =
-                workout.avg_power_w == null && detail.power_settings
-                  ? averageEstimatedPower(powerSamples)
-                  : null;
-              const load = detail.ftp
-                ? calculatePowerLoad(powerSamples, detail.ftp.ftp_watts)
-                : null;
-              if (!cancelled) {
-                setEstimatedPower((current) => ({
-                  ...current,
-                  [workout.id]: average,
-                }));
-                setPowerLoads((current) => ({
-                  ...current,
-                  [workout.id]: {
-                    value: load,
-                    estimated:
-                      !hasMeasuredPower &&
-                      powerSamples.some(
-                        (sample) =>
-                          sample.estimated_power_w != null &&
-                          Number.isFinite(sample.estimated_power_w),
-                      ),
-                  },
-                }));
-              }
-            } catch {
-              if (!cancelled) {
-                setPowerError(true);
-                setEstimatedPower((current) => ({
-                  ...current,
-                  [workout.id]: null,
-                }));
-                setPowerLoads((current) => ({
-                  ...current,
-                  [workout.id]: { value: null, estimated: false },
-                }));
-              }
-            }
-          }
-        }
-        await Promise.all(
-          Array.from({ length: Math.min(4, candidates.length) }, () =>
-            worker(),
-          ),
-        );
-      } catch {
-        if (!cancelled) setPowerError(true);
-      } finally {
-        if (!cancelled) setEstimatingPower(false);
-      }
-    }
-    void estimateListedWorkouts();
-    return () => {
-      cancelled = true;
-    };
-  }, [workouts, effortWorkouts, session.access_token]);
   const total = workouts?.total ?? 0;
   const currentFtp = ftpRecords.find(
     (record) =>
@@ -989,12 +833,6 @@ function Dashboard({
               {error} <button onClick={() => void load()}>Retry</button>
             </p>
           )}
-          {powerError && (
-            <p className="error-box" role="alert">
-              Could not calculate estimated power for some workouts.{" "}
-              <button onClick={() => void load()}>Retry</button>
-            </p>
-          )}
           {effortError && (
             <p className="error-box" role="alert">
               {effortError}{" "}
@@ -1003,10 +841,7 @@ function Dashboard({
           )}
           <WeeklyEffortChart
             workouts={effortWorkouts ?? []}
-            powerLoads={powerLoads}
-            loading={
-              loadingWorkouts || effortWorkouts == null || estimatingPower
-            }
+            loading={loadingWorkouts || effortWorkouts == null}
             onActiveWeekChange={setHighlightedWeekStart}
           />
           <div className="table-wrap">
@@ -1077,10 +912,10 @@ function Dashboard({
                         </a>
                       </td>
                       <td>
-                        {powerLoads[workout.id]?.value != null ? (
+                        {workout.power_load != null ? (
                           <span className="estimated-value">
-                            {powerLoads[workout.id].value!.toFixed(1)}%
-                            {powerLoads[workout.id].estimated && (
+                            {workout.power_load.toFixed(1)}%
+                            {workout.power_load_estimated && (
                               <span
                                 className="estimate-marker"
                                 title="Estimated"
@@ -1090,8 +925,6 @@ function Dashboard({
                               </span>
                             )}
                           </span>
-                        ) : !(workout.id in powerLoads) && estimatingPower ? (
-                          <ComputedValueSpinner />
                         ) : (
                           "—"
                         )}
@@ -1107,9 +940,9 @@ function Dashboard({
                       <td>
                         {workout.avg_power_w != null ? (
                           `${workout.avg_power_w} W`
-                        ) : estimatedPower[workout.id] != null ? (
+                        ) : workout.avg_estimated_power_w != null ? (
                           <span className="estimated-value">
-                            {estimatedPower[workout.id]} W
+                            {workout.avg_estimated_power_w} W
                             <span
                               className="estimate-marker"
                               title="Estimated"
@@ -1118,9 +951,6 @@ function Dashboard({
                               *
                             </span>
                           </span>
-                        ) : !(workout.id in estimatedPower) &&
-                          estimatingPower ? (
-                          <ComputedValueSpinner />
                         ) : (
                           "—"
                         )}

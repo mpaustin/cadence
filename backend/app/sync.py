@@ -9,14 +9,19 @@ import json
 import logging
 import sqlite3
 import subprocess
-from datetime import datetime
+import time
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import httpx
 
 from .settings import Settings, get_settings
 from .strava import sync_account as sync_strava_account
 from .streams import average_metric, read_samples
 from .supabase import SupabaseGateway
+from .sync_state import WorkerState, fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +131,8 @@ def read_activities(path: Path) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def sync(settings: Settings, *, skip_download: bool = False) -> int:
+def sync(settings: Settings, *, skip_download: bool = False,
+         gateway: SupabaseGateway | None = None, checkpoints: dict[str, str] | None = None) -> int:
     if not settings.garmin_owner_user_id:
         raise ValueError("Set GARMIN_OWNER_USER_ID to the account ID shown in the app")
     config_path = Path(settings.garmin_config_path).expanduser()
@@ -139,7 +145,10 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
             [settings.garmin_cli, "--activities", "--download", "--import", "--latest"],
             check=True, timeout=1800,
         )
-    gateway = SupabaseGateway(settings)
+    gateway = gateway or SupabaseGateway(settings)
+    if checkpoints is None:
+        checkpoints = {}
+    completed = {}
     account_id = gateway.upsert_account(settings.garmin_owner_user_id, garmin_login)
     try:
         zone_configurations = fetch_heart_rate_zones(settings)
@@ -156,6 +165,7 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
         workout = normalize(source, metric=metric, timezone_name=settings.garmin_timezone,
                             user_id=settings.garmin_owner_user_id, account_id=account_id)
         activity_id = workout["garmin_activity_id"]
+        key = fingerprint(account_id, activity_id)
         try:
             samples = read_samples(
                 activity_id=activity_id, started_at=workout["started_at"],
@@ -165,6 +175,9 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
             )
         except (OSError, sqlite3.Error, ValueError):
             logger.exception("Could not read metric samples for activity %s", activity_id)
+            # Do not checkpoint an unreadable stream or overwrite a prior import.
+            if key in checkpoints:
+                continue
             samples = []
         power = average_metric(samples, "power")
         cadence = average_metric(samples, "cadence")
@@ -172,14 +185,21 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
             workout["avg_power_w"] = round(power)
         if cadence is not None and workout["avg_cadence_rpm"] is None:
             workout["avg_cadence_rpm"] = round(cadence, 1)
+        zone_times = read_heart_rate_zone_times(fit_dir, activity_id)
+        snapshot = heart_rate_zone_snapshot(zone_configurations, zone_times, workout["activity_type"])
+        # Revisit a missing zone snapshot when Garmin's zone service recovers.
+        digest = ("stream:" if samples else "summary:") + fingerprint(
+            workout, samples, zone_times, snapshot is not None,
+        )
+        if checkpoints.get(key) == digest:
+            continue
+        if not samples and checkpoints.get(key, "").startswith("stream:"):
+            # Missing local files must not degrade a previously imported workout.
+            continue
+        completed[key] = digest
         rows.append(workout)
         if samples:
             streams_by_activity[activity_id] = samples
-        snapshot = heart_rate_zone_snapshot(
-            zone_configurations,
-            read_heart_rate_zone_times(fit_dir, activity_id),
-            workout["activity_type"],
-        )
         if snapshot:
             zone_snapshots_by_activity[activity_id] = snapshot
 
@@ -195,31 +215,38 @@ def sync(settings: Settings, *, skip_download: bool = False) -> int:
         for activity_id, snapshot in zone_snapshots_by_activity.items()
     ])
     gateway.mark_synced(account_id)
+    checkpoints.update(completed)
     return len(rows)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Sync GarminDB activities into Supabase")
-    parser.add_argument("--skip-download", action="store_true", help="Import an existing GarminDB SQLite file")
-    args = parser.parse_args()
-    settings = get_settings()
-    gateway = SupabaseGateway(settings)
+def run_worker(settings: Settings, gateway: SupabaseGateway, state: WorkerState,
+               *, scheduled: bool, skip_download: bool = False) -> int | None:
     request = gateway.claim_pending_sync_request(settings.garmin_owner_user_id)
+    now = time.time()
+    due = now - state.last_scheduled >= settings.automatic_interval_minutes * 60
+    if scheduled and now < state.retry_after:
+        due = False
+    if scheduled and not due and not request:
+        return None
     try:
-        count = sync(settings, skip_download=args.skip_download)
-        if settings.strava_client_id and settings.strava_client_secret:
-            gateway = SupabaseGateway(settings)
-            strava_account = gateway.strava_account(
-                settings.supabase_service_role_key,
-                settings.garmin_owner_user_id,
-            )
-            if strava_account:
-                count += sync_strava_account(
-                    settings,
-                    gateway,
-                    settings.supabase_service_role_key,
-                    settings.garmin_owner_user_id,
-                )
+        if scheduled and due:
+            # A provider outage shouldn't turn the queue poll into a full sync loop.
+            state.retry_after = now + 3600
+            state.save()
+        count = sync(settings, skip_download=skip_download, gateway=gateway,
+                     checkpoints=state.garmin)
+        state.save()
+        # The Refresh button already pulls Strava through the hosted API.
+        if (not scheduled or due) and settings.strava_client_id and settings.strava_client_secret:
+            token = settings.supabase_service_role_key
+            owner = settings.garmin_owner_user_id
+            if gateway.strava_account(token, owner):
+                count += sync_strava_account(settings, gateway, token, owner,
+                                             checkpoints=state.strava)
+        if due:
+            state.last_scheduled = time.time()
+            state.retry_after = 0
+        state.save()
     except Exception as exc:
         if request:
             try:
@@ -229,7 +256,53 @@ def main() -> None:
         raise
     if request:
         gateway.finish_sync_request(request["id"], workouts_processed=count)
-    print(f"Synced {count} workouts")
+    return count
+
+
+def main() -> None:
+    import fcntl
+
+    parser = argparse.ArgumentParser(description="Sync GarminDB activities into Supabase")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--skip-download", action="store_true", help="Import an existing GarminDB SQLite file")
+    mode.add_argument("--scheduled", action="store_true", help="Only import if due or requested")
+    parser.add_argument("--full", action="store_true", help="Reprocess sources even if unchanged")
+    args = parser.parse_args()
+    settings = get_settings()
+    if not settings.garmin_owner_user_id or not settings.supabase_service_role_key:
+        parser.error("Set GARMIN_OWNER_USER_ID and SUPABASE_SERVICE_ROLE_KEY for the worker")
+
+    traffic = Counter()
+
+    def measure(response: httpx.Response) -> None:
+        response.read()
+        traffic["requests"] += 1
+        traffic["response_bytes"] += response.num_bytes_downloaded
+        if response.request.url.path == "/rest/v1/workout_streams":
+            traffic["stream_requests"] += 1
+            traffic["stream_response_bytes"] += response.num_bytes_downloaded
+
+    directory = Path.home() / ".cadence"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    with (directory / "worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Another Cadence sync is running")
+            return
+        state = WorkerState(directory, settings.supabase_url, settings.garmin_owner_user_id)
+        if args.full:
+            state.garmin.clear()
+            state.strava.clear()
+        with httpx.Client(event_hooks={"response": [measure]}) as client:
+            gateway = SupabaseGateway(settings, client=client)
+            count = run_worker(settings, gateway, state, scheduled=args.scheduled,
+                               skip_download=args.skip_download)
+        if count is not None:
+            print(datetime.now(timezone.utc).isoformat(), f"Synced {count} workouts",
+                  f"PostgREST requests={traffic['requests']} response_bytes={traffic['response_bytes']}",
+                  f"stream_requests={traffic['stream_requests']}",
+                  f"stream_response_bytes={traffic['stream_response_bytes']}")
 
 
 if __name__ == "__main__":

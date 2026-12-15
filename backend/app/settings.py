@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     strava_client_id: str = ""
     strava_client_secret: str = ""
 
+    @property
+    def automatic_interval_minutes(self) -> int:
+        # Existing installations often copied 5 or 60 from the old template.
+        return max(1440, self.garmin_sync_interval_minutes)
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -68,7 +68,24 @@ Production: https://cadence-five-rho.vercel.app
 3. Install GarminDB into the backend environment: `.venv/bin/pip install -e '.[garmin]'`.
 4. Copy [GarminDB's sample config](https://github.com/tcgoetz/GarminDB/blob/master/garmindb/GarminConnectConfig.json.example) to `~/.GarminDb/GarminConnectConfig.json`, fill in your Garmin login locally, and set its `settings.metric` value accurately. Keep that file private. Set `GARMIN_TIMEZONE` in `backend/.env` to the timezone your GarminDB activity times use.
 5. From `backend`, run `.venv/bin/python -m app.sync` once. This downloads recent Garmin activities and copies their summaries and recorded metric samples to Supabase. For a full history, first run GarminDB's documented `garmindb_cli.py --all --download --import --analyze`, then `.venv/bin/python -m app.sync --skip-download`. Set `GARMIN_FIT_DIR` if GarminDB stores the original FIT files outside the default archive path.
-6. After a successful manual sync, optionally set `GARMIN_SYNC_INTERVAL_MINUTES` in `backend/.env` (1440 by default), then run `.venv/bin/python -m app.install_schedule` to install or update a macOS LaunchAgent. It checks at that interval while you are logged in. See `backend/logs/` for output. Use **Refresh** in the app to run a one-off sync immediately.
+6. From `backend`, run `.venv/bin/python -m app.install_schedule` to install or update the macOS LaunchAgent. **Existing installations must rerun this command after pulling the update.** The agent runs `app.sync --scheduled` every two minutes while the Mac is awake and signed in. An idle check reads one small queue response. Automatic imports run every 1,440 minutes by default. Shorter legacy values of `GARMIN_SYNC_INTERVAL_MINUTES` are treated as 1,440. Longer intervals are honored.
+
+**Refresh** starts Strava immediately and queues Garmin for the next check. An
+offline Mac picks it up once it resumes checking. A failed automatic import
+waits an hour before retrying. Manual requests can still run during that wait.
+
+The first import builds a local record of successful source hashes in
+`~/.cadence/`. Later imports compare source summaries and samples before reading
+or writing remote workout data. Garmin still reads local history and Strava
+still checks its overlap window for corrections and late streams. Hosted Strava
+requests cache hashes per account within a warm API instance. A cold instance
+may need to merge again. Run `.venv/bin/python -m app.sync --full` to bypass
+local hashes after restoring data or changing import rules.
+
+Check `backend/logs/sync.log` for timestamped PostgREST request counts and
+response body bytes per import. An unchanged repeat should report
+`stream_requests=0`. Idle checks, browser requests, and hosted API calls are
+outside those per-import totals. Use Supabase usage for billing comparisons.
 
 The worker upserts on the Garmin activity ID, so rerunning it does not create duplicate workouts. It reads timestamped heart rate, power, speed, cadence, elevation, distance, temperature, and GPS coordinates from GarminDB's local FIT archive, falling back to SQLite records where needed. Recorded pause gaps are removed from the sample timeline using Garmin's elapsed and moving times; stopped periods that still contain samples remain visible. When Garmin does not record grade, the worker estimates it from altitude over a centered 100 m distance window. Workout summaries and available samples are stored in Supabase under the linked user account. Each workout also receives an insert-only snapshot of Garmin's heart-rate-zone boundaries and time-in-zone totals; later profile changes cannot alter earlier rides. The detail page stacks up to three selected metrics on a shared timeline, including an explicitly labeled estimated-power option when available. Dragging across the chart isolates a segment and recalculates its average and maximum values; measured power and cadence appear automatically when a ride includes them. FIT files remain in GarminDB's local archive.
 
@@ -90,7 +107,8 @@ Garmin and Strava. Future weight defaults keep the existing snapshot behavior.
 The database FTP date selection uses `America/Chicago`, matching the deployed
 API's `GARMIN_TIMEZONE`; keep these aligned if changing the app timezone.
 `power_calculation_version = 1` marks a completed calculation, including a valid
-null result. Only rows without that marker fall back to browser stream fetching.
+null result. The dashboard uses stored summaries exclusively. Missing values
+show a dash until backfilled. Opening an individual workout loads its samples.
 
 After applying `20261028000000_stored_power_load.sql`, run
 `backend/.venv/bin/python backend/scripts/backfill_power.py` with `SUPABASE_URL`
@@ -120,7 +138,7 @@ exact stored-value parity, and the same 12 weekly totals. Snapshots contain priv
 workout data; keep them outside the repository.
 With Python Playwright and Chromium installed, serve the built frontend and run
 `python frontend/tests/storedPower.browser.py` to check cache hits, calculated nulls,
-legacy fallback, FTP refresh, and mobile rows using isolated fixture responses.
+legacy rows without detail requests, FTP refresh, and mobile rows using isolated fixture responses.
 
 Supabase project: https://supabase.com/dashboard/project/pooufandxpcgiafkvyij
 

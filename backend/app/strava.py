@@ -10,6 +10,7 @@ import httpx
 from .settings import Settings
 from .streams import compress_paused_time, derive_grade
 from .supabase import SupabaseGateway
+from .sync_state import fingerprint, hosted_strava_cache
 
 STRAVA_API = "https://www.strava.com/api/v3"
 STRAVA_OAUTH = "https://www.strava.com/oauth"
@@ -243,10 +244,13 @@ def heart_rate_zone_snapshot(zones_response: dict[str, Any],
 
 
 def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
-                 user_id: str, *, days: int = 120) -> int:
+                 user_id: str, *, days: int = 120,
+                 checkpoints: dict[str, str] | None = None) -> int:
     account = gateway.strava_account(token, user_id, include_tokens=True)
     if not account:
         raise StravaError("Connect Strava before syncing")
+    if checkpoints is None:
+        checkpoints = hosted_strava_cache(settings.supabase_url, user_id, account["id"])
     expires_at = datetime.fromisoformat(account["expires_at"].replace("Z", "+00:00"))
     if expires_at <= datetime.now(timezone.utc) + timedelta(minutes=5):
         refreshed = refresh_access_token(settings, account["refresh_token"])
@@ -289,6 +293,8 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
     activities.sort(key=activity_richness, reverse=True)
 
     imported = 0
+    completed = {}
+    candidates = None
     for activity in activities:
         cycling = activity.get("type") in {"Ride", "VirtualRide", "EBikeRide", "Handcycle"}
         hr_companion = (
@@ -299,6 +305,8 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
         if not cycling and not hr_companion:
             continue
         activity_id = str(activity["id"])
+        key = fingerprint(account["id"], activity_id)
+        stream_available = True
         try:
             response = httpx.get(
                 f"{STRAVA_API}/activities/{activity_id}/streams",
@@ -311,6 +319,7 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             response.raise_for_status()
             samples = normalize_streams(response.json())
         except httpx.HTTPError:
+            stream_available = False
             samples = []
 
         samples = compress_paused_time(
@@ -338,8 +347,20 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
             "avg_speed_mps": activity.get("average_speed"),
             "calories": activity.get("calories"),
         }
+        # Compare the original source, not the merged workout. A companion
+        # can change only its heart-rate samples without changing its summary.
+        digest = fingerprint(workout, samples, hr_companion, bool(heart_rate_zones.get("heart_rate")))
+        if checkpoints.get(key) == digest:
+            completed[key] = digest
+            continue
+        if not stream_available and key in checkpoints:
+            # Retry incomplete provider responses without replacing a good import.
+            completed[key] = checkpoints[key]
+            continue
+        if candidates is None:
+            candidates = gateway.strava_candidates(token, user_id)
         workout_id, store_details, duplicate = gateway.upsert_strava_workout(
-            token, user_id, workout, require_match=hr_companion,
+            token, user_id, workout, require_match=hr_companion, candidates=candidates,
         )
         if workout_id is None:
             continue
@@ -370,12 +391,15 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
                     complementary_workout["started_at"],
                     canonical.get("moving_time_s") or canonical.get("elapsed_time_s"),
                 )
-                gateway.update_user_workout(
-                    token, user_id, workout_id,
-                    merged_workout_patch(existing_workout, workout, merged, canonical),
-                )
-                gateway.upsert_user_stream(token, user_id, workout_id, merged)
+                patch = merged_workout_patch(existing_workout, workout, merged, canonical)
+                if any(existing_workout.get(k) != v for k, v in patch.items()):
+                    gateway.update_user_workout(token, user_id, workout_id, patch)
+                    next(row for row in candidates if row["id"] == workout_id).update(patch)
+                if merged != detail["samples"]:
+                    gateway.upsert_user_stream(token, user_id, workout_id, merged)
                 samples_for_zones = merged
+            else:
+                continue
         if samples and store_details:
             gateway.upsert_user_stream(token, user_id, workout_id, samples)
         zone_snapshot = heart_rate_zone_snapshot(heart_rate_zones, samples_for_zones)
@@ -384,5 +408,10 @@ def sync_account(settings: Settings, gateway: SupabaseGateway, token: str,
                 token, user_id, workout_id, zone_snapshot,
             )
         imported += 1
+        if stream_available:
+            completed[key] = digest
     gateway.mark_strava_synced(token, account["id"])
+    # Only retain activities in the overlap window, after all writes succeeded.
+    checkpoints.clear()
+    checkpoints.update(completed)
     return imported

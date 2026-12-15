@@ -27,25 +27,23 @@ def main():
         dict(base, id="null", name="Calculated null", power_load=None),
         dict(base, id="legacy", name="Measured ride", power_load=0.1),
     ]
-    state = {"legacy": False, "details": [], "posts": 0}
+    state = {"legacy": False, "details": [], "posts": 0, "sync": []}
 
     def respond(route):
         path = urlparse(route.request.url).path
         if path == "/api/workouts":
             items = [dict(r) for r in rows]
             if state["legacy"]:
-                items[2]["power_calculation_version"] = None
+                items[2].update(power_calculation_version=None, power_load=None)
             payload = dict(items=items, total=3, page=1, page_size=20)
         elif path == "/api/weekly-effort-source":
             items = [dict(r) for r in rows]
             if state["legacy"]:
-                items[2]["power_calculation_version"] = None
+                items[2].update(power_calculation_version=None, power_load=None)
             payload = dict(items=items, weeks=12, started_at=now)
         elif path.startswith("/api/workouts/"):
             state["details"].append(path)
-            assert path == "/api/workouts/legacy", "Fetched a calculated workout's stream"
-            payload = dict(samples=[dict(t=0, power=244), dict(t=1, power=244)],
-                           power_settings=None, ftp=dict(ftp_watts=244))
+            payload = dict(samples=[], power_settings=None, ftp=None)
         elif path == "/api/ftp":
             if route.request.method == "POST":
                 state["posts"] += 1
@@ -55,7 +53,17 @@ def main():
             else:
                 payload = dict(items=[])
         elif path in ("/api/garmin-connection", "/api/strava-connection"):
-            payload = dict(connected=False, account=None)
+            payload = dict(connected=True, account={})
+        elif path == "/api/strava/sync":
+            state["sync"].append("strava")
+            payload = dict(workouts_processed=0)
+        elif path == "/api/sync-requests":
+            state["sync"].append("queue")
+            payload = dict(id="request", status="pending", error=None)
+        elif path == "/api/sync-requests/request":
+            state["sync"].append("poll")
+            rows[0]["power_load"] = 55.2
+            payload = dict(id="request", status="completed", error=None)
         elif path == "/api/me":
             payload = dict(user_id="00000000-0000-0000-0000-000000000001")
         else:
@@ -78,26 +86,32 @@ def main():
         page.goto(origin)
         current = page.locator(".weekly-effort-node").last
         expect(current).to_have_attribute("aria-label", re.compile(r"40\.3% power load"))
-        expect(page.get_by_text("180 W (est)", exact=True)).to_be_visible()
+        expect(page.locator(".workout-row").first).to_contain_text("180 W")
         assert state["details"] == []
         page.reload()
         expect(current).to_have_attribute("aria-label", re.compile(r"40\.3% power load"))
         assert state["details"] == [], "Reload fetched cached streams"
         state["legacy"] = True
         page.reload()
-        expect(current).to_have_attribute("aria-label", re.compile(r"40\.3% power load"))
-        assert state["details"] == ["/api/workouts/legacy"]
+        expect(current).to_have_attribute("aria-label", re.compile(r"40\.2% power load"))
+        assert state["details"] == []
         page.locator(".ftp-trigger").click()
         page.get_by_label("FTP (watts)").fill("250")
         page.get_by_role("button", name="Save FTP").click()
         expect(current).to_have_attribute("aria-label", re.compile(r"50\.3% power load"))
         assert state["posts"] == 1
-        assert state["details"] == ["/api/workouts/legacy"], "FTP save fetched cached streams"
+        assert state["details"] == [], "FTP save fetched cached streams"
+        refresh = page.locator(".sync-trigger")
+        refresh.click()
+        expect(refresh).to_be_disabled()
+        expect(current).to_have_attribute("aria-label", re.compile(r"55\.3% power load"), timeout=15000)
+        assert state["sync"] == ["strava", "queue", "poll"]
+        assert state["details"] == [], "Refresh fetched workout streams"
         # Mobile table still renders all rows with its existing layout.
         page.set_viewport_size(dict(width=390, height=844))
         expect(page.locator(".workout-row")).to_have_count(3)
         browser.close()
-    print("Passed: stored/null caches, reload, legacy fallback, FTP refresh, mobile rows")
+    print("Passed: stored/null caches, reload, legacy rows, FTP, manual sync, mobile rows")
 
 
 if __name__ == "__main__":

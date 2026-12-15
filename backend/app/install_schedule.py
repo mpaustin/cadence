@@ -10,6 +10,7 @@ from .settings import get_settings
 
 
 LABEL = "com.cadence.garmin-sync"
+QUEUE_CHECK_SECONDS = 120
 
 
 def main() -> None:
@@ -18,16 +19,16 @@ def main() -> None:
     if not config.is_file():
         raise SystemExit("Configure backend/.env before installing the schedule")
 
-    interval_minutes = get_settings().garmin_sync_interval_minutes
+    interval_minutes = get_settings().automatic_interval_minutes
     agent = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
     agent.parent.mkdir(parents=True, exist_ok=True)
     logs = backend / "logs"
     logs.mkdir(exist_ok=True)
     data = {
         "Label": LABEL,
-        "ProgramArguments": [sys.executable, "-m", "app.sync"],
+        "ProgramArguments": [sys.executable, "-m", "app.sync", "--scheduled"],
         "WorkingDirectory": str(backend),
-        "StartInterval": interval_minutes * 60,
+        "StartInterval": QUEUE_CHECK_SECONDS,
         "RunAtLoad": False,
         "StandardOutPath": str(logs / "sync.log"),
         "StandardErrorPath": str(logs / "sync-error.log"),
@@ -44,7 +45,8 @@ def main() -> None:
     with agent.open("wb") as handle:
         plistlib.dump(data, handle)
     subprocess.run(["launchctl", "bootstrap", domain, str(agent)], check=True)
-    print(f"Installed {agent}; syncing every {interval_minutes} minutes while logged in")
+    print(f"Installed {agent}: queue check every {QUEUE_CHECK_SECONDS}s, "
+          f"automatic import every {interval_minutes} minutes while logged in")
 
 
 if __name__ == "__main__":

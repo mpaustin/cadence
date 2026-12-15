@@ -719,17 +719,6 @@ tbody tr:hover {
   border-radius: 50%;
   animation: loading-spin 0.8s linear infinite;
 }
-.computed-value-loading {
-  display: inline-flex;
-  align-items: center;
-  min-height: 16px;
-  vertical-align: middle;
-}
-.computed-value-loading .loading-spinner {
-  width: 12px;
-  height: 12px;
-  border-width: 1.5px;
-}
 @keyframes loading-spin {
   to {
     transform: rotate(360deg);
