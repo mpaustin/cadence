@@ -23,11 +23,19 @@ class StravaError(RuntimeError):
     pass
 
 
-def authorization_url(settings: Settings, redirect_uri: str, state: str) -> str:
-    if not settings.strava_client_id:
+def _strava_app_credentials(settings: Settings) -> tuple[str, str]:
+    # Dashboard copy/paste can leave a trailing newline on an otherwise valid value.
+    client_id = settings.strava_client_id.strip()
+    client_secret = settings.strava_client_secret.strip()
+    if not client_id or not client_secret:
         raise StravaError("Strava is not configured yet")
+    return client_id, client_secret
+
+
+def authorization_url(settings: Settings, redirect_uri: str, state: str) -> str:
+    client_id, _ = _strava_app_credentials(settings)
     query = urlencode({
-        "client_id": settings.strava_client_id,
+        "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
         "approval_prompt": "auto",
@@ -48,10 +56,12 @@ def _oauth_exchange_error(response: httpx.Response) -> str:
     try:
         payload = response.json()
     except ValueError:
-        payload = None
+        return f"Strava token exchange returned a non-JSON response (HTTP {status})."
     if isinstance(payload, dict):
         if payload.get("error") == "invalid_client":
             return "Strava rejected Cadence’s app credentials. Check the production Strava client ID and secret."
+        if payload.get("error") == "unauthorized_client":
+            return "Strava reports that the app is not allowed to exchange this authorization code."
         if payload.get("error") == "invalid_grant":
             return "Strava rejected the authorization code. Start a fresh connection with Reconnect Strava."
         errors = payload.get("errors")
@@ -64,6 +74,8 @@ def _oauth_exchange_error(response: httpx.Response) -> str:
             }
             if fields.intersection({"client_id", "client_secret"}):
                 return "Strava rejected Cadence’s app credentials. Check the production Strava client ID and secret."
+            if any(isinstance(entry, dict) and entry.get("resource") == "Application" for entry in errors):
+                return f"Strava reports an application error during token exchange (HTTP {status})."
             if "code" in fields or any(
                 isinstance(entry, dict)
                 and entry.get("resource") == "AuthorizationCode"
@@ -75,14 +87,13 @@ def _oauth_exchange_error(response: httpx.Response) -> str:
 
 
 def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
-    if not settings.strava_client_id or not settings.strava_client_secret:
-        raise StravaError("Strava is not configured yet")
+    client_id, client_secret = _strava_app_credentials(settings)
     try:
         response = httpx.post(
             f"{STRAVA_OAUTH}/token",
             data={
-                "client_id": settings.strava_client_id,
-                "client_secret": settings.strava_client_secret,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "code": code,
                 "grant_type": "authorization_code",
             },
@@ -91,7 +102,12 @@ def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         message = _oauth_exchange_error(exc.response)
-        logger.warning("Strava authorization exchange failed (HTTP %d): %s", exc.response.status_code, message)
+        logger.warning(
+            "Strava authorization exchange failed (HTTP %d, trimmed_config=%s): %s",
+            exc.response.status_code,
+            client_id != settings.strava_client_id or client_secret != settings.strava_client_secret,
+            message,
+        )
         raise StravaError(message) from exc
     except httpx.TimeoutException as exc:
         logger.warning("Strava authorization exchange timed out")
@@ -103,12 +119,13 @@ def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
 
 
 def refresh_access_token(settings: Settings, refresh_token: str) -> dict[str, Any]:
+    client_id, client_secret = _strava_app_credentials(settings)
     try:
         response = httpx.post(
             f"{STRAVA_OAUTH}/token",
             data={
-                "client_id": settings.strava_client_id,
-                "client_secret": settings.strava_client_secret,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "refresh_token": refresh_token,
                 "grant_type": "refresh_token",
             },
