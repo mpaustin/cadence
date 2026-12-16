@@ -510,6 +510,8 @@ function Dashboard({
   const [syncRequest, setSyncRequest] = useState<SyncRequest | null>(null);
   const [startingRefresh, setStartingRefresh] = useState(false);
   const [syncError, setSyncError] = useState("");
+  const [stravaError, setStravaError] = useState<{ message: string; reconnect: boolean } | null>(null);
+  const [refreshInProgress, setRefreshInProgress] = useState(false);
   const syncPollGeneration = useRef(0);
 
   const loadFtp = useCallback(async () => {
@@ -595,9 +597,10 @@ function Dashboard({
     const expectedState = window.sessionStorage.getItem("strava-oauth-state");
     window.history.replaceState({}, "", "/");
     if (!code || !state || state !== expectedState) {
-      setSyncError(
-        "Strava authorization could not be verified. Please try again.",
-      );
+      setStravaError({
+        message: "Strava authorization could not be verified. Please try again.",
+        reconnect: true,
+      });
       return;
     }
     window.sessionStorage.removeItem("strava-oauth-state");
@@ -615,11 +618,10 @@ function Dashboard({
       })
       .catch((cause) => {
         if (!cancelled)
-          setSyncError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not connect Strava.",
-          );
+          setStravaError({
+            message: cause instanceof Error ? cause.message : "Could not connect Strava.",
+            reconnect: true,
+          });
       })
       .finally(() => {
         if (!cancelled) setConnectingStrava(false);
@@ -650,7 +652,7 @@ function Dashboard({
           : "Refresh";
 
   async function connectStrava() {
-    setSyncError("");
+    setStravaError(null);
     setConnectingStrava(true);
     try {
       const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -666,24 +668,53 @@ function Dashboard({
       window.location.assign(result.url);
     } catch (cause) {
       setConnectingStrava(false);
-      setSyncError(
-        cause instanceof Error ? cause.message : "Could not connect Strava.",
-      );
+      setStravaError({
+        message: cause instanceof Error ? cause.message : "Could not connect Strava.",
+        reconnect: true,
+      });
     }
   }
 
   async function refreshFromGarmin() {
+    if (refreshInProgress || connectingStrava) return;
     const generation = ++syncPollGeneration.current;
+    setRefreshInProgress(true);
     setStartingRefresh(true);
     setSyncError("");
+
+    const stravaRefresh = stravaConnection?.connected && !stravaError?.reconnect
+      ? api<{ workouts_processed: number }>("/api/strava/sync", session.access_token, {
+          method: "POST",
+          body: {},
+        }).then(
+          () => {
+            if (syncPollGeneration.current === generation) setStravaError(null);
+            return true;
+          },
+          (cause: unknown) => {
+            if (syncPollGeneration.current === generation) {
+              const message = cause instanceof Error ? cause.message : "Could not refresh Strava.";
+              setStravaError({ message, reconnect: message === "Strava needs to be reconnected" });
+            }
+            return false;
+          },
+        )
+      : Promise.resolve(false);
+
+    const garminUpdated = await queueGarminRefresh(generation);
+    const stravaUpdated = await stravaRefresh;
+    if (syncPollGeneration.current !== generation) return;
     try {
-      if (stravaConnection?.connected) {
-        await api<{ workouts_processed: number }>(
-          "/api/strava/sync",
-          session.access_token,
-          { method: "POST", body: {} },
-        );
+      if (garminUpdated || stravaUpdated) {
+        await Promise.all([load(), loadEffortWorkouts()]);
       }
+    } finally {
+      if (syncPollGeneration.current === generation) setRefreshInProgress(false);
+    }
+  }
+
+  async function queueGarminRefresh(generation: number) {
+    try {
       let request = await api<SyncRequest>(
         "/api/sync-requests",
         session.access_token,
@@ -694,11 +725,10 @@ function Dashboard({
       setStartingRefresh(false);
       for (let attempt = 0; ; attempt += 1) {
         if (request.status === "completed") {
-          await Promise.all([load(), loadEffortWorkouts()]);
           window.setTimeout(() => {
             if (syncPollGeneration.current === generation) setSyncRequest(null);
           }, 2500);
-          return;
+          return true;
         }
         if (request.status === "failed") {
           throw new Error(request.error || "Garmin refresh failed.");
@@ -712,6 +742,7 @@ function Dashboard({
           `/api/sync-requests/${request.id}`,
           session.access_token,
         );
+        if (syncPollGeneration.current !== generation) return false;
         setSyncRequest(request);
       }
     } catch (cause) {
@@ -720,6 +751,7 @@ function Dashboard({
       setSyncError(
         cause instanceof Error ? cause.message : "Could not refresh Garmin.",
       );
+      return false;
     } finally {
       if (syncPollGeneration.current === generation) setStartingRefresh(false);
     }
@@ -754,7 +786,7 @@ function Dashboard({
             )}
           </h1>
           <div className="page-heading-actions">
-            {stravaConnection?.connected === false && (
+            {stravaConnection?.connected === false && !stravaError?.reconnect && (
               <button
                 className="strava-trigger"
                 type="button"
@@ -773,7 +805,7 @@ function Dashboard({
               className="sync-trigger"
               type="button"
               disabled={
-                refreshBusy || connection?.connected === false || connectingStrava
+                refreshInProgress || connection?.connected === false || connectingStrava
               }
               onClick={() => void refreshFromGarmin()}
             >
@@ -798,10 +830,22 @@ function Dashboard({
             </button>
           </div>
         </div>
+        {stravaError && (
+          <p className="error-box" role="alert">
+            {stravaError.message}{" "}
+            <button
+              type="button"
+              disabled={connectingStrava || (refreshInProgress && !stravaError.reconnect)}
+              onClick={() => void (stravaError.reconnect ? connectStrava() : refreshFromGarmin())}
+            >
+              {stravaError.reconnect ? "Reconnect Strava" : "Retry"}
+            </button>
+          </p>
+        )}
         {syncError && (
           <p className="error-box" role="alert">
             {syncError}{" "}
-            <button onClick={() => void refreshFromGarmin()}>Retry</button>
+            <button disabled={refreshInProgress || connectingStrava} onClick={() => void refreshFromGarmin()}>Retry</button>
           </p>
         )}
         {ftpError && (
