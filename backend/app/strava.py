@@ -2,6 +2,7 @@
 
 from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
+import logging
 from typing import Any
 from urllib.parse import urlencode
 
@@ -11,6 +12,8 @@ from .settings import Settings
 from .streams import compress_paused_time, derive_grade
 from .supabase import SupabaseGateway
 from .sync_state import fingerprint, hosted_strava_cache
+
+logger = logging.getLogger(__name__)
 
 STRAVA_API = "https://www.strava.com/api/v3"
 STRAVA_OAUTH = "https://www.strava.com/oauth"
@@ -34,6 +37,43 @@ def authorization_url(settings: Settings, redirect_uri: str, state: str) -> str:
     return f"{STRAVA_OAUTH}/authorize?{query}"
 
 
+def _oauth_exchange_error(response: httpx.Response) -> str:
+    # Only interpret known fields. Never expose or log Strava's raw response,
+    # the incoming authorization code, or the app's credentials.
+    status = response.status_code
+    if status == 429:
+        return "Strava is rate limiting authorization. Try reconnecting later."
+    if status >= 500:
+        return "Strava's authorization service returned an error. Try reconnecting later."
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        if payload.get("error") == "invalid_client":
+            return "Strava rejected Cadence’s app credentials. Check the production Strava client ID and secret."
+        if payload.get("error") == "invalid_grant":
+            return "Strava rejected the authorization code. Start a fresh connection with Reconnect Strava."
+        errors = payload.get("errors")
+        if isinstance(errors, list):
+            fields = {
+                entry["field"] for entry in errors
+                if isinstance(entry, dict)
+                and isinstance(entry.get("field"), str)
+                and entry.get("code") in ("invalid", "missing")
+            }
+            if fields.intersection({"client_id", "client_secret"}):
+                return "Strava rejected Cadence’s app credentials. Check the production Strava client ID and secret."
+            if "code" in fields or any(
+                isinstance(entry, dict)
+                and entry.get("resource") == "AuthorizationCode"
+                and entry.get("code") in ("invalid", "missing")
+                for entry in errors
+            ):
+                return "Strava rejected the authorization code. Start a fresh connection with Reconnect Strava."
+    return f"Strava could not authorize this account (HTTP {status})."
+
+
 def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
     if not settings.strava_client_id or not settings.strava_client_secret:
         raise StravaError("Strava is not configured yet")
@@ -49,8 +89,16 @@ def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
             timeout=20,
         )
         response.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise StravaError("Strava could not authorize this account") from exc
+    except httpx.HTTPStatusError as exc:
+        message = _oauth_exchange_error(exc.response)
+        logger.warning("Strava authorization exchange failed (HTTP %d): %s", exc.response.status_code, message)
+        raise StravaError(message) from exc
+    except httpx.TimeoutException as exc:
+        logger.warning("Strava authorization exchange timed out")
+        raise StravaError("Strava authorization timed out. Try reconnecting later.") from exc
+    except httpx.RequestError as exc:
+        logger.warning("Strava authorization exchange could not reach Strava")
+        raise StravaError("Cadence could not reach Strava to finish authorization. Try reconnecting later.") from exc
     return response.json()
 
 
