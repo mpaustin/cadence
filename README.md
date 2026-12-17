@@ -2,6 +2,15 @@
 
 A private cycling log with a Python API, a React frontend, Supabase Auth and Postgres, and a local GarminDB ingestion worker.
 
+<img width="1323" height="621" alt="image" src="https://github.com/user-attachments/assets/0e6eb1a0-b9d5-4fc6-b43b-53a3ee6097a1" />
+
+<img width="1230" height="876" alt="image" src="https://github.com/user-attachments/assets/7e74c991-b07a-4111-82ca-5469a4aa9ca9" />
+
+<img width="1240" height="361" alt="image" src="https://github.com/user-attachments/assets/da6088f1-a455-4713-9787-91f36525fdde" />
+
+<img width="1250" height="606" alt="image" src="https://github.com/user-attachments/assets/34450707-c903-4a89-8871-1d9163ac7b6e" />
+
+
 ## Architecture
 
 ```text
